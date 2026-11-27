@@ -295,3 +295,42 @@ the leg covers the version consumers take. `FuaranCoreVersion` stays 0.40.3: the
 *Alternatives.* (a) Ask Core to rename the case or the module: a fix in another repository's public surface, for a
 resolution rule any consumer source can trigger. (b) `open Fuaran.Core` and bare `Unit.render`: opens Core's
 internal names under Fable, one of which (`Currency`) shadows this package's own, which is why nothing opens it.
+
+## D15 — 0.2.2: a definition id admits upper case, so a host's declared ids are ids as they stand (Phase 46, 2026-11-27)
+
+A host on a platform that checks every declared definition through `Definition.checkMetric` / `checkSubject`
+declares its metric and subject ids in camelCase, as it did before this package existed, and 0.2.1 refused every one
+(`token-invalid`), so its registry was refused and it did not start. A definition id is an input to every fact id
+that names it, so the host cannot rename them without re-keying everything it has stored. **Premise checked at
+take:** reproduced against the released 0.2.1 from nuget.org (`minOrderValue` and `revenuePerShopper` refused by
+`checkMetric`, a camelCase subject id by `checkSubject`, and a definition document carrying one by `FactWire.read`
+and `write`), while a FACT naming `minOrderValue` was always read and written: a fact's metric and hierarchy are held
+to §3.5's separators alone. D14's tolerance waives §3.5's fact tokens on data at rest and never reached a
+definition.
+
+**(1) The package follows the specification's revision 1.3 (its D4): `[A-Za-z0-9][A-Za-z0-9._-]*`, case-sensitive,
+never folded.** The rule is stated once, in `TextRules.isDefinitionId`, and both its callers follow it: `Definition`'s
+id check (for `checkMetric` and `checkSubject`) and `FactWire`'s definition reader (for every definition and registry
+document, and so for every writer and digest, which read their own text back). Nothing is rewritten: an id is
+checked as declared and written as declared, and every fact id, lineage key and definition digest computed over it
+is the bytes it was. `SameInputs` pins three fact ids over camelCase ids, minted by the released 0.2.1 before the
+change, on both legs; the corpus pins the same through `identity/*-camel-case-ids`, which 0.2.1 also verifies.
+**What is still refused:** a leading `.`, `_` or `-`, a space, a non-ASCII letter or any other character
+(`token-invalid`); the empty id (`shape-invalid`, as before, now stated by the text).
+
+**(2) Two ids that differ only by case are two ids.** Both are admitted, in one registry or two; a registry orders
+them ordinally, upper case first, as it always ordered ids. Refusing the pair would add a second notion of id
+equality, and would reach only a registry document: a host's own registry checks one definition at a time through
+`checkMetric`, which cannot see the other id. The specification says a registrant SHOULD NOT declare such a pair,
+and refusing one is the host's.
+
+**(3) Additive, and binary-compatible with 0.2.1.** The change is the body of one internal predicate: no public
+type, member or signature moves, so an assembly compiled against 0.2.1 (a platform's metric registry among them)
+runs against 0.2.2 and gets the widened acceptance by raising only this package's version. Every definition valid
+under 0.2.1 is valid under 0.2.2 and reads the same. 0.2.1 refuses a document carrying a newly admitted id
+(`token-invalid`) and never misreads it.
+
+*Alternatives.* (a) A lenient check behind a new entry point, or a flag a host sets: a platform compiled against
+0.2.1 calls `checkMetric` and nothing else, so it would have to change and release before any host on it could
+start, and two hosts would then disagree on which definitions are valid. (b) Fold or normalise ids on the way in:
+moves every fact id over them. (c) Leave the package and have the host rename: re-keys its stored facts.

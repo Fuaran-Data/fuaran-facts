@@ -520,6 +520,86 @@ let definitionTests =
                 RefusalClass.RegistryUnordered
                 (FactWire.write (MetricRegistryDocument [ revenue; { revenue with Name = "Again" } ]))
         }
+
+        // DECISIONS.md D15: the ids a host declared before the grammar existed, admitted as they stand.
+        test "a camelCase definition id is admitted, and read and written as declared" {
+            let minOrderValue = {
+                revenue with
+                    Id = "minOrderValue"
+                    Name = "Minimum order value"
+            }
+
+            let salesRegion = {
+                Id = "salesRegion"
+                Name = "Sales regions"
+                Levels = [ "region"; "storeType" ]
+                Calendar = None
+            }
+
+            Expect.equal (Definition.checkMetric minOrderValue) (Ok()) "checkMetric admits minOrderValue"
+            Expect.equal (Definition.checkMetric { revenue with Id = "Revenue" }) (Ok()) "an upper-case first letter"
+            Expect.equal (Definition.checkSubject salesRegion) (Ok()) "checkSubject admits salesRegion"
+            let text = ok (FactWire.write (MetricDefinitionDocument minOrderValue))
+            Expect.stringContains text "\"id\":\"minOrderValue\"" "written as declared, never folded"
+
+            match FactWire.readText text with
+            | Ok {
+                     Document = MetricDefinitionDocument read
+                 } -> Expect.equal read.Id "minOrderValue" "read as declared"
+            | other -> failtestf "expected the definition back, got %A" other
+
+            let subjectText = ok (FactWire.write (SubjectDefinitionDocument salesRegion))
+
+            match FactWire.readText subjectText with
+            | Ok {
+                     Document = SubjectDefinitionDocument read
+                 } -> Expect.equal read.Id "salesRegion" "read as declared"
+            | other -> failtestf "expected the definition back, got %A" other
+        }
+
+        test "what the grammar still refuses, it refuses with the class it always did" {
+            for bad in
+                [
+                    ".minOrderValue"
+                    "_minOrderValue"
+                    "-minOrderValue"
+                    "min OrderValue"
+                    "minÖrderValue"
+                    "min/order"
+                ] do
+                refusedFor RefusalClass.TokenInvalid (Definition.checkMetric { revenue with Id = bad })
+
+                refusedFor
+                    RefusalClass.TokenInvalid
+                    (FactWire.write (MetricDefinitionDocument { revenue with Id = bad }))
+
+                refusedFor
+                    RefusalClass.TokenInvalid
+                    (Definition.checkSubject {
+                        Id = bad
+                        Name = "n"
+                        Levels = [ "l" ]
+                        Calendar = None
+                    })
+
+            refusedFor RefusalClass.ShapeInvalid (Definition.checkMetric { revenue with Id = "" })
+            refusedFor RefusalClass.ShapeInvalid (FactWire.write (MetricDefinitionDocument { revenue with Id = "" }))
+        }
+
+        test "two ids that differ only by case are two ids, ordered ordinally" {
+            let byId id = { revenue with Id = id }
+            let ordinal = [ byId "minOrderValue"; byId "minorder"; byId "minordervalue" ]
+            Expect.isOk (FactWire.write (MetricRegistryDocument ordinal)) "upper case sorts before lower"
+
+            refusedFor
+                RefusalClass.RegistryUnordered
+                (FactWire.write (MetricRegistryDocument [ byId "minorder"; byId "minordervalue"; byId "minOrderValue" ]))
+
+            Expect.notEqual
+                (FactWire.metricDigest (byId "minOrderValue"))
+                (FactWire.metricDigest (byId "minordervalue"))
+                "never folded: two definitions, two digests"
+        }
     ]
 
 /// The unit strings stored metric definitions carry, and what each converts to (DECISIONS.md D5).

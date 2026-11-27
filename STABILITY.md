@@ -17,6 +17,29 @@ The wire format is versioned separately, by the Fact wire specification's `wireV
 is the specification's to make first; this package follows it, and a package version that reads or writes a new
 wire version is a breaking change here.
 
+## 0.2.2 — draft, to be released as `v0.2.2`
+
+**An additive release.** A definition id admits ASCII upper-case letters, so a host's metric and subject ids
+declared in camelCase before the kernel existed (`minOrderValue`, `revenuePerShopper`) are checked, read and written
+as they stand (`DECISIONS.md` D15). Certified against the Fact wire specification version 1, revision 1.3 (corpus of
+161 vectors and 14 relations, on .NET and under Fable).
+
+**Additive — the widened acceptance:**
+
+- `Definition.checkMetric`, `Definition.checkSubject` and the wire's definition reader (`FactWire.read` /
+  `readText`, and through it `write`, `writeBytes`, `metricDigest`, `subjectDigest`, both registries and the
+  rendered-value document) admit a definition id `[A-Za-z0-9][A-Za-z0-9._-]*`, where 0.2.1 admitted
+  `[a-z0-9][a-z0-9._-]*`. The id is case-sensitive and never folded; registries order it ordinally (upper case
+  before lower), and two ids that differ only by case are two ids. A definition 0.2.1 refused for upper case now
+  passes; everything else it refused it still refuses, with the same class (`token-invalid`, or `shape-invalid` for
+  an empty id).
+- **Unchanged:** every fact id, lineage key, definition digest and rendering over any id. A fact never was held to
+  the definition-id grammar, and its id over a camelCase metric is the id 0.2.1 minted (`SameInputs` pins three,
+  minted by the released 0.2.1). No public member, signature or type changes, so an assembly compiled against
+  0.2.1 runs against 0.2.2 unchanged.
+- **An older reader:** 0.2.1 refuses a definition, registry or rendered-value document carrying a newly admitted id
+  (`token-invalid`); it never misreads one.
+
 ## 0.2.1 — released 2026-11-16 as `v0.2.1`
 
 **An additive release.** A host's facts at rest that carry a token the specification refuses read back as stored,

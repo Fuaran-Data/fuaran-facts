@@ -84,14 +84,17 @@ module internal TextRules =
         && s.StartsWith("sha256:")
         && allChars isLowerHex (s.Substring 7)
 
-    /// A definition id (§7.1): `[a-z0-9][a-z0-9._-]*`.
+    /// A definition id (§7.1, revision 1.3): `[A-Za-z0-9][A-Za-z0-9._-]*`. The one statement of the rule:
+    /// `Definition.checkMetric` / `checkSubject` and the wire's definition reader both call it. ASCII
+    /// letters of either case; the id is case-sensitive and is never folded or rewritten.
     let isDefinitionId (s: string) =
-        let lowerOrDigit (c: char) = (c >= 'a' && c <= 'z') || isDigit c
+        let letterOrDigit (c: char) =
+            (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || isDigit c
 
         not (isNull s)
         && s.Length > 0
-        && lowerOrDigit s[0]
-        && allChars (fun c -> lowerOrDigit c || c = '.' || c = '_' || c = '-') s
+        && letterOrDigit s[0]
+        && allChars (fun c -> letterOrDigit c || c = '.' || c = '_' || c = '-') s
 
     /// Lower-case hex SHA-256 over the UTF-8 bytes of `text`: `Fuaran.Core`'s pure digest, the
     /// same value on .NET and under Fable.

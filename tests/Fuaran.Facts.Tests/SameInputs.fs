@@ -34,6 +34,11 @@ let private geo = {
     Path = [ "uk" ]
 }
 
+let private camelRegion = {
+    Hierarchy = "salesRegion"
+    Path = [ "north"; "storeA" ]
+}
+
 let samples: Sample list = [
     {
         Name = "golden-one-input"
@@ -185,6 +190,39 @@ let samples: Sample list = [
         Value = Scalar(d "412000.000")
         Inputs = [ inputA; inputB ]
         Expected = "8dde3c230488607d03d8d776b792ab056075d72bd11581c3ce7bbb16a60f8847"
+    }
+    // camelCase definition ids (DECISIONS.md D15). These three were minted by the RELEASED 0.2.1 from
+    // nuget.org, before upper case was admitted in a definition id, and are pinned so that admitting it is held
+    // to the ids a host's stores already hold: a fact naming an admitted id has the id it always had.
+    {
+        Name = "computed-camel-case-ids"
+        Subject = camelRegion
+        Metric = "minOrderValue"
+        Period = q2
+        Method = Computed("rollup", "1", "p0")
+        Value = Scalar(d "12.50")
+        Inputs = [ inputA ]
+        Expected = "13ee803de8ea695340cee894752534b9dd26a23dddb920130a6053658cb0b0d3"
+    }
+    {
+        Name = "asserted-camel-case-ids"
+        Subject = camelRegion
+        Metric = "revenuePerShopper"
+        Period = q2
+        Method = HumanAsserted "cfo"
+        Value = Scalar(d "41.20")
+        Inputs = [ inputB ]
+        Expected = "969b6b60033da441f3fb7115a3b2589062e495003a9132816629884570a50034"
+    }
+    {
+        Name = "computed-camel-case-root-subject"
+        Subject = { Hierarchy = "salesRegion"; Path = [] }
+        Metric = "minOrderValue"
+        Period = q2
+        Method = Computed("rollup", "1", "p0")
+        Value = Scalar(d "0")
+        Inputs = [ inputA; inputB ]
+        Expected = "d1cf6035a21f8da45cf6b9136bae125f4044388b06a3ef012b2e608b144b1a52"
     }
 ]
 
