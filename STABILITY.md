@@ -17,7 +17,7 @@ The wire format is versioned separately, by the Fact wire specification's `wireV
 is the specification's to make first; this package follows it, and a package version that reads or writes a new
 wire version is a breaking change here.
 
-## 0.2.2 — draft, to be released as `v0.2.2`
+## 0.2.2 — released 2026-11-27 as `v0.2.2`
 
 **An additive release.** A definition id admits ASCII upper-case letters, so a host's metric and subject ids
 declared in camelCase before the kernel existed (`minOrderValue`, `revenuePerShopper`) are checked, read and written
