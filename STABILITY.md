@@ -17,7 +17,7 @@ The wire format is versioned separately, by the Fact wire specification's `wireV
 is the specification's to make first; this package follows it, and a package version that reads or writes a new
 wire version is a breaking change here.
 
-## 0.3.0 — draft, to be released as `v0.3.0`
+## 0.3.0 — released 2026-12-01 as `v0.3.0`
 
 **A breaking release, by its dependency floor alone.** The package depends on `Fuaran.Core.Text` and
 `Fuaran.Core.Unit` at 0.46.0, where 0.2.2 depended on them at 0.40.3, so a consumer's restore graph holds one
