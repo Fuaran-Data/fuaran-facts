@@ -7,14 +7,15 @@
        It is also consumer-shaped: it references the published Fuaran.Core.Column, so this package's
        source and Column's source are compiled in ONE Fable project, as a consumer that takes both
        compiles them. A name in this package can resolve to one of Core's there and nowhere else
-       (DECISIONS.md D14), so a leg compiling the package alone cannot see that fault. The version is
-       the one a current consumer takes; a single project compiles one Column version, so the
-       repository's own Fuaran.Core pin is not compiled beside it here. -->
+       (DECISIONS.md D14), so a leg compiling the package alone cannot see that fault. Column is
+       taken at the repository's own Fuaran.Core pin, the one Core version a consumer's graph holds
+       beside this package (DECISIONS.md D16); another version can still be asked for by setting
+       the property. -->
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
     <IsPackable>false</IsPackable>
     <Nullable>disable</Nullable>
-    <FuaranCoreColumnConsumerVersion Condition="'$(FuaranCoreColumnConsumerVersion)' == ''">0.42.0</FuaranCoreColumnConsumerVersion>
+    <FuaranCoreColumnConsumerVersion Condition="'$(FuaranCoreColumnConsumerVersion)' == ''">$(FuaranCoreVersion)</FuaranCoreColumnConsumerVersion>
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="..\Certify.fs" Link="Certify.fs" />

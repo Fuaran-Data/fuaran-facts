@@ -334,3 +334,40 @@ under 0.2.1 is valid under 0.2.2 and reads the same. 0.2.1 refuses a document ca
 0.2.1 calls `checkMetric` and nothing else, so it would have to change and release before any host on it could
 start, and two hosts would then disagree on which definitions are valid. (b) Fold or normalise ids on the way in:
 moves every fact id over them. (c) Leave the package and have the host rename: re-keys its stored facts.
+
+## D16 — 0.3.0: the package moves to Core 0.46.0, and a raised floor on a type the surface names is breaking (Phase 49, 2026-12-01)
+
+A downstream consumer that pins `Fuaran.Core` 0.46.0 found its restore graphs holding a second Core version, pulled
+by this package's floor of 0.40.3 on `Fuaran.Core.Text` and `Fuaran.Core.Unit`. One Core version per graph is the
+consumer's condition for its own release, so this package moves. **Premises checked at take:** `<Version>` was 0.2.2
+and `v0.2.2` was tagged and served by nuget.org, so 0.2.2 named a released contract and the move needs a new slot;
+`FuaranCoreVersion` was 0.40.3, one property for both packages; `nuget.config` names nuget.org alone, and nuget.org
+serves both packages at 0.46.0. All three held.
+
+**(1) Measured before any change: the raise costs nothing in this package.** With the pin at 0.46.0 and nothing
+else changed, the restore resolved both packages at 0.46.0, the build had no error and no warning, the suite passed
+96 of 96, and both legs certified 161 of 161 vectors and 14 relations. Core's record agrees: its `api/` baselines for
+`Fuaran.Core.Text` and `Fuaran.Core.Unit` are byte-identical at `v0.40.3` and `v0.46.0`, `Fuaran.Core.Unit`'s
+sources did not change in the range, and `Fuaran.Core.Text`'s two changes (Core Phases 609 and 616, both in 0.44.1)
+are classed internal by Core, with no vector moving. The specification's corpus, re-emitted by its own emitter,
+moved no byte, so the specification takes no commit; the kernel re-encodes every vector to its bytes and recomputes
+every digest on both legs, and a fixture mutated by one byte turns the certification red. No source changes.
+
+**(2) The class is breaking, and the version is 0.3.0.** The public surface names `Fuaran.Core.UnitOfMeasure`
+(`MetricDefinition.Unit`, `MetricUnit.text` / `tryParse` / `currencyParts`, `Legacy.unitOf`,
+`FactRendering.formatDecimal`), and `Fuaran.Core` is pre-1.0, where a minor is allowed to break. A consumer that takes
+this version is made to take Core 0.46.0 too (a lower pin of its own is a restore-time downgrade, `NU1605`), so it
+moves across six Core minors whose cost is Core's to state and may not be nothing for it. What a version tells a
+consumer is what adopting it costs, so the slot is the next minor, not a patch on 0.2.2, though no member of this
+package moved.
+
+**(3) The JavaScript leg compiles beside Column at the repository's own pin.** D14 made the leg consumer-shaped at
+the Column version consumers took (0.42.0) while the pin stayed 0.40.3, so the leg and the package saw two Core
+versions. `FuaranCoreColumnConsumerVersion` now defaults to `$(FuaranCoreVersion)`: the leg compiles the package
+beside `Fuaran.Core.Column` 0.46.0, as a consumer holding one Core version does, and the next raise moves both
+in one edit.
+
+*Alternatives.* (a) 0.2.3, on the ground that no member moved: tells a consumer the update is free when it moves
+their Core by six minors. (b) Leave the floor at 0.40.3 and let a consumer lift it: keeps the second version in
+every graph that does not itself pin `Fuaran.Core.Text` and `Fuaran.Core.Unit`, which is the defect. (c) Keep the leg at a separate consumer
+version: two versions to raise, and a leg that compiles a graph no consumer holds.

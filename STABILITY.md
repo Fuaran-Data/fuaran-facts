@@ -17,6 +17,35 @@ The wire format is versioned separately, by the Fact wire specification's `wireV
 is the specification's to make first; this package follows it, and a package version that reads or writes a new
 wire version is a breaking change here.
 
+## 0.3.0 — draft, to be released as `v0.3.0`
+
+**A breaking release, by its dependency floor alone.** The package depends on `Fuaran.Core.Text` and
+`Fuaran.Core.Unit` at 0.46.0, where 0.2.2 depended on them at 0.40.3, so a consumer's restore graph holds one
+`Fuaran.Core` version beside this package rather than two (`DECISIONS.md` D16). Certified against the Fact wire
+specification version 1, revision 1.3 (corpus of 161 vectors and 14 relations, on .NET and under Fable), with no
+byte of the corpus moved.
+
+**Breaking — what a consumer of 0.2.2 must change:**
+
+- **The floor.** The nuspec declares `Fuaran.Core.Text` and `Fuaran.Core.Unit` `>= 0.46.0`. A consumer that pins
+  either below 0.46.0 (directly, or through a `Fuaran.Core` version property of its own) is refused at restore
+  (`NU1605`, a downgrade) until it raises that pin to 0.46.0 or later. The public surface names
+  `Fuaran.Core.UnitOfMeasure` (`MetricDefinition.Unit`, and the functions that take or return one), so taking
+  this version moves the consumer's own `Fuaran.Core` across six pre-1.0 minors; what that costs it is Core's
+  record (its `STABILITY.md` and `docs/releases/` for 0.41.0 through 0.46.0), not this package's.
+- **Nothing else.** No public type, member or signature of this package moves. `Fuaran.Core.Text`'s and
+  `Fuaran.Core.Unit`'s public surfaces are identical at 0.40.3 and 0.46.0 (Core's `api/` baselines for both are
+  unchanged between the two tags); the two changes Core made inside `Fuaran.Core.Text` in that range (a digest
+  copies its input once, 0.44.1; a JSON parse copies no number or literal token, 0.44.1) are internal by Core's own
+  class, and the corpus confirms them here: every vector re-encodes to its bytes and every digest recomputes to its
+  value on both legs. Every fact id, lineage key, definition digest and rendering is the one 0.2.2 computed, every
+  token and definition id a host stored still reads (`LegacyShape`, `SameInputs`), and the Fable source compiles
+  beside `Fuaran.Core.Column` at 0.46.0.
+
+**None — the gate:** the JavaScript leg compiles the package beside `Fuaran.Core.Column` at the repository's own
+`Fuaran.Core` pin, where it compiled beside Column 0.42.0 and the pin was 0.40.3 (D14); the leg and the package now
+see one Core version.
+
 ## 0.2.2 — released 2026-11-27 as `v0.2.2`
 
 **An additive release.** A definition id admits ASCII upper-case letters, so a host's metric and subject ids
