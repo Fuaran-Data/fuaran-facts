@@ -17,7 +17,7 @@ The wire format is versioned separately, by the Fact wire specification's `wireV
 is the specification's to make first; this package follows it, and a package version that reads or writes a new
 wire version is a breaking change here.
 
-## 0.4.0 — DRAFT
+## 0.4.0 — released 2026-12-07 as `v0.4.0`
 
 **A breaking release.** Adds the `ModelledFact` document kind (Fact wire specification version 1, revision 1.4, §11)
 for published model outputs and approved model quantities, alongside defensive JSON parser nesting-depth bounding
