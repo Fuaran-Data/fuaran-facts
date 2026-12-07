@@ -17,6 +17,20 @@ The wire format is versioned separately, by the Fact wire specification's `wireV
 is the specification's to make first; this package follows it, and a package version that reads or writes a new
 wire version is a breaking change here.
 
+## 0.3.1 — DRAFT
+
+**A non-breaking defensive hardening release.** The internal JSON reader (`Json.parse`, reached through `FactWire.read`,
+`FactWire.readText`, `FactWire.readFactText` and `LegacyFact.read`) bounds container nesting depth to `64` levels,
+refusing deeper documents cleanly with `RefusalClass.ShapeInvalid` rather than overflowing the call stack on .NET or
+JavaScript hosts.
+
+- **Unchanged:** every public type, member, signature, fact id, lineage key, definition digest and rendering; every
+  valid Fact wire document (maximum nesting depth 6) and every vector of the conformance corpus (161 vectors and 14
+  relations, on .NET and under Fable) read and write identically.
+- **Distribution `valueText` (`FACT_WIRE.md` §4.4):** intentionally unchanged (`dist:<key>=<decimal>;...`). `FactWire`
+  already refuses `=` and `;` in distribution bucket keys (`token-invalid`, §3.5), while `LegacyFact.read` retains the
+  unescaped form for stored pre-specification facts (`DECISIONS.md` D14).
+
 ## 0.3.0 — released 2026-12-01 as `v0.3.0`
 
 **A breaking release, by its dependency floor alone.** The package depends on `Fuaran.Core.Text` and

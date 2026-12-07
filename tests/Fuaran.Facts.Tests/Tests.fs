@@ -920,6 +920,102 @@ let codecTests =
                 RefusalClass.ShapeInvalid
                 (FactWire.readText "{\"kind\":\"fact\",\"wireVersion\":1,\"id\":\"\\ud800\"}")
         }
+
+        test "deeply nested JSON (2,000 levels) is refused cleanly without stack overflow" {
+            let deepArray = String.replicate 2000 "[" + String.replicate 2000 "]"
+            let deepObject = String.replicate 2000 "{\"a\":" + "1" + String.replicate 2000 "}"
+
+            for input in [ deepArray; deepObject ] do
+                match FactWire.readText input with
+                | Error r ->
+                    Expect.equal r.Class RefusalClass.ShapeInvalid "readText refuses as shape-invalid"
+                    Expect.stringContains r.Message "maximum nesting depth (64) exceeded" "names depth bound"
+                | Ok _ -> failtest "expected refusal on deeply nested JSON"
+
+                refusedFor RefusalClass.ShapeInvalid (FactWire.read (FactWire.utf8 input))
+
+                match LegacyFact.read input with
+                | Error r ->
+                    Expect.equal r.Class RefusalClass.ShapeInvalid "LegacyFact.read refuses as shape-invalid"
+                    Expect.stringContains r.Message "maximum nesting depth (64) exceeded" "names depth bound"
+                | Ok _ -> failtest "expected LegacyFact.read refusal on deeply nested JSON"
+        }
+
+        test "JSON nesting depth boundary is exactly 64 containers" {
+            let nestedArrays n =
+                String.replicate n "[" + "1" + String.replicate n "]"
+
+            let nestedObjects n =
+                String.replicate n "{\"a\":" + "1" + String.replicate n "}"
+
+            // Depth 64 parses as JSON and fails later on document shape, not on nesting depth.
+            for input in [ nestedArrays 64; nestedObjects 64 ] do
+                match FactWire.readText input with
+                | Error r ->
+                    Expect.equal r.Class RefusalClass.ShapeInvalid "still not a valid document"
+                    Expect.isFalse (r.Message.Contains "maximum nesting depth") "depth 64 is within the JSON bound"
+                | Ok _ -> failtest "bare JSON container is not a valid FactDocument"
+
+            // Depth 65 is refused by the JSON parser itself.
+            for input in [ nestedArrays 65; nestedObjects 65 ] do
+                match FactWire.readText input with
+                | Error r ->
+                    Expect.equal r.Class RefusalClass.ShapeInvalid "depth 65 refused as shape-invalid"
+                    Expect.stringContains r.Message "maximum nesting depth (64) exceeded" "names depth bound"
+                | Ok _ -> failtest "expected refusal at depth 65"
+        }
+
+        test "distribution bucket keys containing '=' or ';' are refused on wire read and write (§3.5)" {
+            let colliding =
+                factOf
+                    widget
+                    "revenue"
+                    q2
+                    (HumanAsserted "analyst-a")
+                    (Distribution(Map.ofList [ "p10=1.10;p90", d "3" ]))
+                    []
+                    "2026-07-02T06:00:00Z"
+
+            let clean =
+                factOf
+                    widget
+                    "revenue"
+                    q2
+                    (HumanAsserted "analyst-a")
+                    (Distribution(Map.ofList [ "p10", d "1.10"; "p90", d "3" ]))
+                    []
+                    "2026-07-02T06:00:00Z"
+
+            // Clean distribution writes and reads back; the colliding key with '=' and ';' is refused
+            // by FactWire on both write and read (while LegacyFact.read retains D14's stored-data tolerance).
+            let cleanWire = ok (FactWire.writeFact clean)
+            Expect.equal (ok (FactWire.readFactText cleanWire)) clean "clean distribution round-trips"
+            refusedFor RefusalClass.TokenInvalid (FactWire.writeFact colliding)
+            refusedFor RefusalClass.TokenInvalid (FactWire.readFactText (FactWire.encode (FactDocument colliding)))
+
+            let eqOnly =
+                factOf
+                    widget
+                    "revenue"
+                    q2
+                    (HumanAsserted "analyst-a")
+                    (Distribution(Map.ofList [ "p=10", d "1.10" ]))
+                    []
+                    "2026-07-02T06:00:00Z"
+
+            let semiOnly =
+                factOf
+                    widget
+                    "revenue"
+                    q2
+                    (HumanAsserted "analyst-a")
+                    (Distribution(Map.ofList [ "p;10", d "1.10" ]))
+                    []
+                    "2026-07-02T06:00:00Z"
+
+            refusedFor RefusalClass.TokenInvalid (FactWire.writeFact eqOnly)
+            refusedFor RefusalClass.TokenInvalid (FactWire.writeFact semiOnly)
+        }
     ]
 
 let private corpusOrFail () =

@@ -100,6 +100,13 @@ module Fact =
         | Imported certificateRef -> "imported:" + certificateRef
 
     /// A value's value text (§4.4): what a person's assertion hashes.
+    ///
+    /// For `Distribution`, each bucket is formatted as `<key>=<decimal>` joined by `;` verbatim per
+    /// FACT_WIRE.md §4.4 (`wireVersion` 1). `FactWire.read` and `FactWire.write` refuse `=` and `;`
+    /// inside bucket keys (`token-invalid`, §3.5), making `valueText` injective over every wire-valid
+    /// distribution; the unescaped form is intentionally retained so `LegacyFact.read` continues to
+    /// verify pre-specification stored facts as indexed (`DECISIONS.md` D14). Callers constructing a
+    /// `Distribution` directly without `FactWire` must ensure bucket keys contain neither `=` nor `;`.
     let valueText (v: FactValue) : string =
         match v with
         | Scalar d -> "scalar:" + d.Text

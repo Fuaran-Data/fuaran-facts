@@ -84,8 +84,13 @@ module internal Json =
         elif c >= 'A' && c <= 'F' then int c - int 'A' + 10
         else -1
 
-    /// Parses JSON text (RFC 8259; whitespace allowed). `Error` names where it stops being JSON.
-    let parse (text: string) : Result<JsonValue, string> =
+    /// Maximum nesting depth of JSON containers (`{...}` and `[...]`). Any valid Fact wire document
+    /// has depth at most 6; 64 leaves ample headroom for unknown extension members while preventing
+    /// stack overflow on hostile input on both .NET and JavaScript hosts.
+    [<Literal>]
+    let MaxDepth = 64
+
+    let private parseNonNull (text: string) : Result<JsonValue, string> =
         let n = text.Length
         let mutable pos = 0
 
@@ -200,7 +205,7 @@ module internal Json =
 
             JNumber(text.Substring(start, pos - start))
 
-        let rec value () : JsonValue =
+        let rec value (depth: int) : JsonValue =
             skipWs ()
 
             if pos >= n then
@@ -208,6 +213,11 @@ module internal Json =
 
             match text[pos] with
             | '{' ->
+                let nextDepth = depth + 1
+
+                if nextDepth > MaxDepth then
+                    fail (sprintf "maximum nesting depth (%d) exceeded" MaxDepth)
+
                 pos <- pos + 1
                 skipWs ()
                 let members = ResizeArray<string * JsonValue>()
@@ -222,7 +232,7 @@ module internal Json =
                         let k = parseString ()
                         skipWs ()
                         expect ':'
-                        let v = value ()
+                        let v = value nextDepth
                         members.Add((k, v))
                         skipWs ()
 
@@ -234,6 +244,11 @@ module internal Json =
 
                 JObject(List.ofSeq members)
             | '[' ->
+                let nextDepth = depth + 1
+
+                if nextDepth > MaxDepth then
+                    fail (sprintf "maximum nesting depth (%d) exceeded" MaxDepth)
+
                 pos <- pos + 1
                 skipWs ()
                 let items = ResizeArray<JsonValue>()
@@ -244,7 +259,7 @@ module internal Json =
                     let mutable fin = false
 
                     while not fin do
-                        items.Add(value ())
+                        items.Add(value nextDepth)
                         skipWs ()
 
                         if pos < n && text[pos] = ',' then
@@ -262,7 +277,7 @@ module internal Json =
             | _ -> fail "unexpected character"
 
         try
-            let v = value ()
+            let v = value 0
             skipWs ()
 
             if pos <> n then
@@ -271,6 +286,13 @@ module internal Json =
             Ok v
         with JsonSyntax msg ->
             Error msg
+
+    /// Parses JSON text (RFC 8259; whitespace allowed). `Error` names where it stops being JSON.
+    let parse (text: string) : Result<JsonValue, string> =
+        if isNull text then
+            Error "null input"
+        else
+            parseNonNull text
 
     let private writeString (sb: System.Text.StringBuilder) (s: string) =
         sb.Append('"') |> ignore

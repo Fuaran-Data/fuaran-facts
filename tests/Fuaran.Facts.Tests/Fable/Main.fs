@@ -102,6 +102,53 @@ let private consumerFailures () : (string * string) list = [
     | other -> "Legacy.unitOf GBP", sprintf "%A" other
 ]
 
+/// Verifies the JSON nesting depth bound on the JavaScript host (no RangeError on deeply nested input).
+let private depthLimitFailures () : (string * string) list =
+    let nestedArrays n =
+        String.replicate n "[" + "1" + String.replicate n "]"
+
+    let nestedObjects n =
+        String.replicate n "{\"a\":" + "1" + String.replicate n "}"
+
+    let checkRefused name input =
+        match Fuaran.Facts.FactWire.readText input with
+        | Error r when
+            r.Class = Fuaran.Facts.RefusalClass.ShapeInvalid
+            && r.Message.Contains "maximum nesting depth (64) exceeded"
+            ->
+            None
+        | other -> Some(name, sprintf "%A" other)
+
+    let checkLegacyRefused name input =
+        match Fuaran.Facts.LegacyFact.read input with
+        | Error r when
+            r.Class = Fuaran.Facts.RefusalClass.ShapeInvalid
+            && r.Message.Contains "maximum nesting depth (64) exceeded"
+            ->
+            None
+        | other -> Some(name, sprintf "%A" other)
+
+    let checkWithinBound name input =
+        match Fuaran.Facts.FactWire.readText input with
+        | Error r when
+            r.Class = Fuaran.Facts.RefusalClass.ShapeInvalid
+            && not (r.Message.Contains "maximum nesting depth")
+            ->
+            None
+        | other -> Some(name, sprintf "%A" other)
+
+    [
+        checkRefused "readText-array-2000" (nestedArrays 2000)
+        checkRefused "readText-object-2000" (nestedObjects 2000)
+        checkLegacyRefused "legacy-array-2000" (nestedArrays 2000)
+        checkLegacyRefused "legacy-object-2000" (nestedObjects 2000)
+        checkWithinBound "readText-array-64" (nestedArrays 64)
+        checkWithinBound "readText-object-64" (nestedObjects 64)
+        checkRefused "readText-array-65" (nestedArrays 65)
+        checkRefused "readText-object-65" (nestedObjects 65)
+    ]
+    |> List.choose id
+
 let private run (corpus: string) : int =
     let manifestPath = corpus + "/manifest.json"
 
@@ -134,8 +181,13 @@ let private run (corpus: string) : int =
         for name, why in consumer do
             eprintfn "  FAIL beside Fuaran.Core.Column %s: %s" name why
 
+        let depth = depthLimitFailures ()
+
+        for name, why in depth do
+            eprintfn "  FAIL json depth %s: %s" name why
+
         printfn
-            "fable leg: certified %d of %d vectors and %d relations; %d same-input ids; %d legacy-shape facts, %d with a stored token, %d ambiguous pairs; compiled beside Fuaran.Core.Column"
+            "fable leg: certified %d of %d vectors and %d relations; %d same-input ids; %d legacy-shape facts, %d with a stored token, %d ambiguous pairs; compiled beside Fuaran.Core.Column; json depth bound checked"
             outcome.Executed
             outcome.Listed
             outcome.RelationsChecked
@@ -145,7 +197,11 @@ let private run (corpus: string) : int =
             LegacyShape.ambiguities.Length
 
         let failed =
-            outcome.Failures.Length + identity.Length + legacy.Length + consumer.Length
+            outcome.Failures.Length
+            + identity.Length
+            + legacy.Length
+            + consumer.Length
+            + depth.Length
 
         if failed > 0 || outcome.Listed = 0 || outcome.Executed <> outcome.Listed then
             eprintfn "fable leg: %d failure(s)" failed
