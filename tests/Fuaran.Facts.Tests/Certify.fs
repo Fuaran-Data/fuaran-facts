@@ -76,6 +76,7 @@ let certifyVector (readFile: string -> byte[]) (byId: Map<string, Vector>) (v: V
                 let digest =
                     match v.Family, read.Document with
                     | "identity", FactDocument f -> Some(Fact.computeFor f)
+                    | "modelled-fact", ModelledFactDocument mf -> Some(ModelledFact.computeFor mf)
                     | "lineage", FactDocument f -> Some(Fact.lineageDigest f)
                     | ("definition" | "registry"), _ -> Some(FactWire.definitionDigest bytes)
                     | _ -> None
@@ -112,10 +113,11 @@ let certifyVector (readFile: string -> byte[]) (byId: Map<string, Vector>) (v: V
                         Error(sprintf "does not read as %s" other.Id)
         | k -> Error(sprintf "unknown vector kind '%s'" k)
 
-let private factOf (readFile: string -> byte[]) (v: Vector) : Result<Fact, string> =
+let private idOf (readFile: string -> byte[]) (v: Vector) : Result<string, string> =
     match FactWire.read (readFile v.File) with
-    | Ok { Document = FactDocument f } -> Ok f
-    | Ok _ -> Error(v.Id + " is not a fact")
+    | Ok { Document = FactDocument f } -> Ok(Fact.computeFor f)
+    | Ok { Document = ModelledFactDocument mf } -> Ok(ModelledFact.computeFor mf)
+    | Ok _ -> Error(v.Id + " is neither a fact nor a modelled-fact")
     | Error r -> Error(v.Id + ": " + Refusal.describe r)
 
 let private historyOf (readFile: string -> byte[]) (v: Vector) : Result<Fact list, string> =
@@ -130,9 +132,9 @@ let certifyRelation (readFile: string -> byte[]) (byId: Map<string, Vector>) (r:
     | [ Some a; Some b ] ->
         match r.Ids, r.History with
         | Some relation, None ->
-            match factOf readFile a, factOf readFile b with
-            | Ok fa, Ok fb ->
-                let equal = Fact.computeFor fa = Fact.computeFor fb
+            match idOf readFile a, idOf readFile b with
+            | Ok ia, Ok ib ->
+                let equal = ia = ib
 
                 match relation with
                 | "equal" when equal -> Ok()

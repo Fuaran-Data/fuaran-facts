@@ -371,3 +371,45 @@ in one edit.
 their Core by six minors. (b) Leave the floor at 0.40.3 and let a consumer lift it: keeps the second version in
 every graph that does not itself pin `Fuaran.Core.Text` and `Fuaran.Core.Unit`, which is the defect. (c) Keep the leg at a separate consumer
 version: two versions to raise, and a leg that compiles a graph no consumer holds.
+
+## D17 — 0.4.0: `ModelledFact` is a distinct type and tenth document kind, `RefusalClass` stays closed, and one codec serves both readers (Phase 60, 2026-12-07)
+
+The Fact wire specification revision 1.4 (Phase 59) defines `ModelledFact` (`kind` `"modelled-fact"`, §11) for
+published model outputs and approved model quantities, keeping observed data `Fact` records (including forecast
+facts whose forecastness is derived from `period.to > asOf`) separate and unchanged. **Premises checked at take:**
+the specification clone is at revision 1.4 with 196 conformance vectors (35 in family `modelled-fact`) and 23
+relations, keeping `RefusalClass` closed at 22 codes (held); Phase 58 landed bounded JSON nesting depth
+(`Json.MaxDepth = 64`) in `0.3.1` DRAFT while keeping `Distribution` `valueText` unescaped per `FACT_WIRE.md` §4.4
+and D14 (sharpened: Phase 60 advances the untagged `0.3.1` draft to `0.4.0` DRAFT per `STABILITY.md`).
+
+**(1) Separate kernel types and a tenth `FactDocument` case make `0.4.0` a breaking release.** `ModelledFact`,
+`ModelProvenance`, `ModelRunMode` (`Frozen | ExtendedPreview | RefitPreview | Promoted`) and `ModelUncertainty` live
+in `ModelledFact.fs` as distinct F# types, so a caller cannot pass a modelled output where an observed `Fact` is
+required. Adding `ModelledFactDocument of ModelledFact` to `FactDocument` follows D13 (when `RenderedValueDocument`
+was added in `0.2.0`): every document kind in `FACT_WIRE.md` §9.6 is a case of `FactDocument`, so the corpus harness
+certifies all ten kinds uniformly on .NET and Fable. Because `FactDocument` is closed under `FS0025`, adding a case
+is breaking and advances the untagged `0.3.1` draft slot to `0.4.0` (`STABILITY.md`).
+
+**(2) `RefusalClass` remains closed at 22 codes.** Per `FACT_WIRE.md` §3.6 and §11.6, `ModelledFact` validation
+reuses existing refusal classes (`kind-unknown` for cross-type reads and `modelled-fact` inside `factHistory` or
+`factStatus`; `shape-invalid` for relabelled payloads, malformed `sha256:` content addresses, unknown `runMode`,
+half-intervals, `confidenceLevel` without an interval, or empty `distributionSummary`; `token-invalid` for `|` in
+model tokens or `=` / `;` in `distributionSummary` keys; `decimal-invalid` for negative `standardError` or
+`confidenceLevel` outside `(0, 1)`; `interval-inverted` for `lower > upper`; `fact-id-mismatch` for a mismatched
+id). No consumer matching on `RefusalClass` breaks.
+
+**(3) One canonical JSON codec backs both `FactWire` and `ModelledFactWire`, failing closed on `kind` first.**
+`ModelledFactWire` (`read`, `readText`, `write`, `writeBytes`, `encode`) delegates directly to `FactWire`'s single
+reader/writer with `expectedKind = Some "modelled-fact"`, and `FactWire.readFact` / `readFactText` pass
+`expectedKind = Some "fact"`. Checking `kind` before the body matches the specification's resident reader: even a
+malformed document of the other kind is refused with `RefusalClass.KindUnknown`, while a relabelled payload whose
+`kind` matches the reader fails required-member validation with `RefusalClass.ShapeInvalid`. Sharing `subjectTree`,
+`periodTree`, `evidenceTree`, `disclosureTree`, `valueTree` and the JSON primitives in `FactWire.fs` eliminates
+duplicate codec logic between observed and modelled facts.
+
+*Alternatives.* (a) Implement a standalone duplicate JSON codec inside `ModelledFact.fs`: duplicates `readSubject`,
+`readValue`, `readPeriod`, `readEvidence`, `readDisclosure` and `valueTree`, creating drift risk between `Fact` and
+`ModelledFact` validation. (b) Omit `ModelledFactDocument` from `FactDocument` to avoid a breaking version bump:
+splits top-level document dispatch in two and breaks whole-corpus certification through `FactWire.read`. (c) Reuse
+`Fact` with a `MethodRef` case for models: collapses the compile-time and wire-level separation between observed data
+and model outputs.

@@ -7,9 +7,9 @@
     <WarningsAsErrors>$(WarningsAsErrors);FS0025</WarningsAsErrors>
     <WarnOn>3390;$(WarnOn)</WarnOn>
     <!-- The version every package in this repository ships at. Each version up to 0.3.0 was released
-         under its own `v*` tag; 0.3.1 is a DRAFT slot until its own tag (STABILITY.md), bounding
-         JSON parser nesting depth against stack-overflow denial of service. -->
-    <Version>0.3.1</Version>
+         under its own `v*` tag; 0.4.0 is a DRAFT slot until its own tag (STABILITY.md), adding the
+         ModelledFact document kind (FACT_WIRE.md rev 1.4, §11) alongside bounded JSON nesting depth. -->
+    <Version>0.4.0</Version>
     <FuaranStabilityRecord>STABILITY.md</FuaranStabilityRecord>
     <Authors>Andrew J. Willshire</Authors>
     <Company>Diametrical Ltd</Company>

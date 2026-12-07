@@ -186,8 +186,14 @@ let private run (corpus: string) : int =
         for name, why in depth do
             eprintfn "  FAIL json depth %s: %s" name why
 
+        let modelled =
+            ModelledFactTests.fableFailures (fun file -> readFileSync (corpus + "/" + file)) manifest
+
+        for name, why in modelled do
+            eprintfn "  FAIL modelled-fact %s: %s" name why
+
         printfn
-            "fable leg: certified %d of %d vectors and %d relations; %d same-input ids; %d legacy-shape facts, %d with a stored token, %d ambiguous pairs; compiled beside Fuaran.Core.Column; json depth bound checked"
+            "fable leg: certified %d of %d vectors and %d relations; %d same-input ids; %d legacy-shape facts, %d with a stored token, %d ambiguous pairs; compiled beside Fuaran.Core.Column; json depth bound and modelled-fact cross-type checks passed"
             outcome.Executed
             outcome.Listed
             outcome.RelationsChecked
@@ -202,6 +208,7 @@ let private run (corpus: string) : int =
             + legacy.Length
             + consumer.Length
             + depth.Length
+            + modelled.Length
 
         if failed > 0 || outcome.Listed = 0 || outcome.Executed <> outcome.Listed then
             eprintfn "fable leg: %d failure(s)" failed

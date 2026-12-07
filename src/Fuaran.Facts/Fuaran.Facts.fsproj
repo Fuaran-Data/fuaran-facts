@@ -4,7 +4,7 @@
     <TargetFramework>net10.0</TargetFramework>
     <IsPackable>true</IsPackable>
     <PackageId>Fuaran.Facts</PackageId>
-    <Description>Fuaran.Facts - the .NET reference implementation of the Fact wire specification: the Fact kernel's types, its canonical codec, the identity frame, supersession, as-of visibility, forecastness and freshness, and metric and subject definitions as data, with the specification's rendering standard and a reader for the legacy saved shape of stored facts. Certified against the specification's conformance corpus. FSharp.Core and Fuaran.Core only, Fable-clean.</Description>
+    <Description>Fuaran.Facts - the .NET reference implementation of the Fact wire specification: the Fact and ModelledFact kernel types, canonical codec, domain-separated identity frames, supersession, as-of visibility, forecastness and freshness, and metric and subject definitions as data, with the specification's rendering standard and a reader for the legacy saved shape of stored facts. Certified against the specification's conformance corpus. FSharp.Core and Fuaran.Core only, Fable-clean.</Description>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <PackageReadmeFile>README.md</PackageReadmeFile>
   </PropertyGroup>
@@ -15,6 +15,7 @@
     <Compile Include="Instant.fs" />
     <Compile Include="Types.fs" />
     <Compile Include="Identity.fs" />
+    <Compile Include="ModelledFact.fs" />
     <Compile Include="Laws.fs" />
     <Compile Include="Definitions.fs" />
     <Compile Include="Rendering.fs" />

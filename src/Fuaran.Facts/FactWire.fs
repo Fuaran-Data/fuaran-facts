@@ -31,10 +31,11 @@ type RenderedValue = {
     Text: string
 }
 
-/// The nine document kinds (§9.6).
+/// The ten document kinds (§9.6).
 [<NoComparison>]
 type FactDocument =
     | FactDocument of Fact
+    | ModelledFactDocument of ModelledFact
     | MetricDefinitionDocument of MetricDefinition
     | SubjectDefinitionDocument of SubjectDefinition
     | MetricRegistryDocument of MetricDefinition list
@@ -343,7 +344,7 @@ module FactWire =
         "disclosure"
     ]
 
-    let private readFact (ctx: Ctx) (v: JsonValue) (at: string) : Fact =
+    let private readFactRecord (ctx: Ctx) (v: JsonValue) (at: string) : Fact =
         obj v at |> ignore
         head v at "fact"
         let m = members ctx v at factMembers
@@ -389,6 +390,214 @@ module FactWire =
             refuse RefusalClass.FactIdMismatch (at + ".id") (sprintf "states %s, the frame gives %s" id computed)
 
         fact
+
+    // ── §11 modelled facts ───────────────────────────────────────────────────────────────────────
+
+    let private decZero = DecimalText.parse "0"
+    let private decOne = DecimalText.parse "1"
+
+    let private readModelToken (v: JsonValue) (at: string) : string =
+        let s = str v at true
+
+        if s.Contains Fact.LineageSeparator then
+            refuse RefusalClass.TokenInvalid at (sprintf "'%s' contains '%s'" s Fact.LineageSeparator)
+
+        s
+
+    let private readContentAddress (v: JsonValue) (at: string) : string =
+        let s = str v at true
+
+        if not (TextRules.isContentAddress s) then
+            refuse RefusalClass.ShapeInvalid at (sprintf "'%s' is not a sha256 content address" s)
+
+        s
+
+    let private readModelProvenance (ctx: Ctx) (v: JsonValue) (at: string) : ModelProvenance =
+        let m =
+            members ctx v at [
+                "modelId"
+                "modelVersion"
+                "specHash"
+                "datasetVintageHash"
+                "providerId"
+                "runMode"
+            ]
+
+        let modelId = readModelToken (get m "modelId") (at + ".modelId")
+        let modelVersion = readModelToken (get m "modelVersion") (at + ".modelVersion")
+        let specHash = readContentAddress (get m "specHash") (at + ".specHash")
+
+        let datasetVintageHash =
+            readContentAddress (get m "datasetVintageHash") (at + ".datasetVintageHash")
+
+        let providerId = readModelToken (get m "providerId") (at + ".providerId")
+        let runModeText = str (get m "runMode") (at + ".runMode") false
+
+        let runMode =
+            match ModelRunMode.tryParse runModeText with
+            | Some mode -> mode
+            | None -> refuse RefusalClass.ShapeInvalid (at + ".runMode") (sprintf "'%s'" runModeText)
+
+        {
+            ModelId = modelId
+            ModelVersion = modelVersion
+            SpecHash = specHash
+            DatasetVintageHash = datasetVintageHash
+            ProviderId = providerId
+            RunMode = runMode
+        }
+
+    let private readModelUncertainty (ctx: Ctx) (v: JsonValue) (at: string) : ModelUncertainty option =
+        match v with
+        | JNull -> None
+        | _ ->
+            let m =
+                members ctx v at [
+                    "standardError"
+                    "lower"
+                    "upper"
+                    "confidenceLevel"
+                    "distributionSummary"
+                    "method"
+                ]
+
+            let standardError =
+                match get m "standardError" with
+                | JNull -> None
+                | x ->
+                    let se = decimal' x (at + ".standardError")
+
+                    if DecimalText.isNegative se then
+                        refuse RefusalClass.DecimalInvalid (at + ".standardError") "must not be negative"
+
+                    Some se
+
+            let lower =
+                match get m "lower" with
+                | JNull -> None
+                | x -> Some(decimal' x (at + ".lower"))
+
+            let upper =
+                match get m "upper" with
+                | JNull -> None
+                | x -> Some(decimal' x (at + ".upper"))
+
+            let confidenceLevel =
+                match get m "confidenceLevel" with
+                | JNull -> None
+                | x ->
+                    let cl = decimal' x (at + ".confidenceLevel")
+
+                    if DecimalText.compare cl decZero <= 0 || DecimalText.compare cl decOne >= 0 then
+                        refuse
+                            RefusalClass.DecimalInvalid
+                            (at + ".confidenceLevel")
+                            (sprintf "'%s' must be strictly between 0 and 1" cl.Text)
+
+                    Some cl
+
+            let distributionSummary =
+                match get m "distributionSummary" with
+                | JNull -> None
+                | x ->
+                    let entries = obj x (at + ".distributionSummary")
+
+                    if List.isEmpty entries then
+                        refuse RefusalClass.ShapeInvalid (at + ".distributionSummary") "must have at least one entry"
+
+                    entries
+                    |> List.map (fun (k, jv) ->
+                        let key = str (JString k) (at + ".distributionSummary key") true
+
+                        if key.Contains "=" || key.Contains ";" then
+                            refuse
+                                RefusalClass.TokenInvalid
+                                (at + ".distributionSummary")
+                                (sprintf "key '%s' contains '=' or ';'" key)
+
+                        key, decimal' jv (at + ".distributionSummary." + key))
+                    |> Map.ofList
+                    |> Some
+
+            let method = str (get m "method") (at + ".method") true
+
+            match lower, upper with
+            | Some _, None
+            | None, Some _ ->
+                refuse RefusalClass.ShapeInvalid at "lower and upper must either both be present or both be null"
+            | Some lo, Some hi when DecimalText.compare lo hi > 0 ->
+                refuse RefusalClass.IntervalInverted at (sprintf "lower %s exceeds upper %s" lo.Text hi.Text)
+            | _ -> ()
+
+            if confidenceLevel.IsSome && lower.IsNone then
+                refuse RefusalClass.ShapeInvalid (at + ".confidenceLevel") "requires lower and upper bounds"
+
+            Some {
+                StandardError = standardError
+                Lower = lower
+                Upper = upper
+                ConfidenceLevel = confidenceLevel
+                DistributionSummary = distributionSummary
+                Method = method
+            }
+
+    let private modelledFactMembers = [
+        "kind"
+        "wireVersion"
+        "id"
+        "subject"
+        "metric"
+        "value"
+        "period"
+        "asOf"
+        "model"
+        "uncertainty"
+        "evidence"
+        "disclosure"
+    ]
+
+    let private readModelledFact (ctx: Ctx) (v: JsonValue) (at: string) : ModelledFact =
+        obj v at |> ignore
+        head v at ModelledFact.IdLabel
+        let m = members ctx v at modelledFactMembers
+        let id = str (get m "id") (at + ".id") false
+
+        if not (TextRules.isFactId id) then
+            refuse RefusalClass.ShapeInvalid (at + ".id") (sprintf "'%s' is not 64 lower-case hex digits" id)
+
+        let subject = readSubject ctx (get m "subject") (at + ".subject")
+        let metric = str (get m "metric") (at + ".metric") true
+        noSeparator ctx [ Fact.LineageSeparator ] (at + ".metric") metric
+        let value = readValue ctx (get m "value") (at + ".value")
+        let period = readPeriod ctx (get m "period") (at + ".period")
+        let asOf = instant (get m "asOf") (at + ".asOf")
+        let model = readModelProvenance ctx (get m "model") (at + ".model")
+
+        let uncertainty =
+            readModelUncertainty ctx (get m "uncertainty") (at + ".uncertainty")
+
+        let evidence = readEvidence ctx (get m "evidence") (at + ".evidence")
+        let disclosure = readDisclosure ctx (get m "disclosure") (at + ".disclosure")
+
+        let mf = {
+            ModelledFactId = id
+            Subject = subject
+            Metric = MetricRef metric
+            Value = value
+            Period = period
+            AsOf = asOf
+            Model = model
+            Uncertainty = uncertainty
+            Evidence = evidence
+            Disclosure = disclosure
+        }
+
+        let computed = ModelledFact.computeFor mf
+
+        if computed <> id then
+            refuse RefusalClass.FactIdMismatch (at + ".id") (sprintf "states %s, the frame gives %s" id computed)
+
+        mf
 
     let private readStaleness (ctx: Ctx) (v: JsonValue) (at: string) : StalenessPolicy =
         match kindOf v at [ "freshFor"; "untilSuperseded"; "untilUpstreamChange" ] with
@@ -568,7 +777,7 @@ module FactWire =
 
         let facts =
             arr (get m "facts") (at + ".facts")
-            |> List.mapi (fun i f -> readFact ctx f (sprintf "%s.facts[%d]" at i))
+            |> List.mapi (fun i f -> readFactRecord ctx f (sprintf "%s.facts[%d]" at i))
 
         ok (History.checkAt at facts)
         facts
@@ -598,6 +807,29 @@ module FactWire =
         | Categorical c -> JObject [ "kind", JString "categorical"; "value", JString c ]
         | Absent reason -> JObject [ "kind", JString "absent"; "reason", JString reason ]
 
+    let private subjectTree (s: SubjectRef) : JsonValue =
+        JObject [ "hierarchy", JString s.Hierarchy; "path", JArray(s.Path |> List.map JString) ]
+
+    let private periodTree (p: TemporalExtent) : JsonValue =
+        JObject [
+            "from", JString(Instant.toWire p.From)
+            "to", JString(Instant.toWire p.To)
+            "label", optString p.Label
+        ]
+
+    let private evidenceTree (e: Evidence) : JsonValue =
+        JObject [
+            "resultRef", optString e.ResultRef
+            "inputHashes", JArray(e.InputHashes |> List.map JString)
+            "triggerRef", optString e.TriggerRef
+        ]
+
+    let private disclosureTree (d: Disclosure) : JsonValue =
+        match d with
+        | Surfaceable -> JObject [ "kind", JString "surfaceable" ]
+        | Internal -> JObject [ "kind", JString "internal" ]
+        | Restricted policy -> JObject [ "kind", JString "restricted"; "policy", JString policy ]
+
     let private factTree (f: Fact) : JsonValue =
         let value = valueTree f.Value
 
@@ -613,43 +845,70 @@ module FactWire =
             | HumanAsserted principal -> JObject [ "kind", JString "humanAsserted"; "principal", JString principal ]
             | Imported certificate -> JObject [ "kind", JString "imported"; "certificate", JString certificate ]
 
-        let disclosure =
-            match f.Disclosure with
-            | Surfaceable -> JObject [ "kind", JString "surfaceable" ]
-            | Internal -> JObject [ "kind", JString "internal" ]
-            | Restricted policy -> JObject [ "kind", JString "restricted"; "policy", JString policy ]
-
         JObject [
             "kind", JString "fact"
             "wireVersion", JNumber(string WireVersion)
             "id", JString f.FactId
-            "subject",
-            JObject [
-                "hierarchy", JString f.Subject.Hierarchy
-                "path", JArray(f.Subject.Path |> List.map JString)
-            ]
+            "subject", subjectTree f.Subject
             "metric", JString f.Metric.Value
             "value", value
-            "period",
-            JObject [
-                "from", JString(Instant.toWire f.Period.From)
-                "to", JString(Instant.toWire f.Period.To)
-                "label", optString f.Period.Label
-            ]
+            "period", periodTree f.Period
             "asOf", JString(Instant.toWire f.AsOf)
             "method", method
-            "evidence",
-            JObject [
-                "resultRef", optString f.Evidence.ResultRef
-                "inputHashes", JArray(f.Evidence.InputHashes |> List.map JString)
-                "triggerRef", optString f.Evidence.TriggerRef
-            ]
+            "evidence", evidenceTree f.Evidence
             "confidence",
             (match f.Confidence with
              | None -> JNull
              | Some c -> JObject [ "value", JString c.Value.Text; "basis", optString c.Basis ])
             "supersedes", optString f.Supersedes
-            "disclosure", disclosure
+            "disclosure", disclosureTree f.Disclosure
+        ]
+
+    let private optDecimal (d: DecimalText option) : JsonValue =
+        match d with
+        | Some v -> JString v.Text
+        | None -> JNull
+
+    let private modelProvenanceTree (p: ModelProvenance) : JsonValue =
+        JObject [
+            "modelId", JString p.ModelId
+            "modelVersion", JString p.ModelVersion
+            "specHash", JString p.SpecHash
+            "datasetVintageHash", JString p.DatasetVintageHash
+            "providerId", JString p.ProviderId
+            "runMode", JString(ModelRunMode.code p.RunMode)
+        ]
+
+    let private modelUncertaintyTree (u: ModelUncertainty option) : JsonValue =
+        match u with
+        | None -> JNull
+        | Some u ->
+            JObject [
+                "standardError", optDecimal u.StandardError
+                "lower", optDecimal u.Lower
+                "upper", optDecimal u.Upper
+                "confidenceLevel", optDecimal u.ConfidenceLevel
+                "distributionSummary",
+                (match u.DistributionSummary with
+                 | None -> JNull
+                 | Some m -> JMap(m |> Map.toList |> List.map (fun (k, d) -> k, JString d.Text)))
+                "method", JString u.Method
+            ]
+
+    let private modelledFactTree (mf: ModelledFact) : JsonValue =
+        JObject [
+            "kind", JString ModelledFact.IdLabel
+            "wireVersion", JNumber(string WireVersion)
+            "id", JString mf.ModelledFactId
+            "subject", subjectTree mf.Subject
+            "metric", JString mf.Metric.Value
+            "value", valueTree mf.Value
+            "period", periodTree mf.Period
+            "asOf", JString(Instant.toWire mf.AsOf)
+            "model", modelProvenanceTree mf.Model
+            "uncertainty", modelUncertaintyTree mf.Uncertainty
+            "evidence", evidenceTree mf.Evidence
+            "disclosure", disclosureTree mf.Disclosure
         ]
 
     let private stalenessTree (s: StalenessPolicy) : JsonValue =
@@ -720,6 +979,7 @@ module FactWire =
     let private documentTree (doc: FactDocument) : JsonValue =
         match doc with
         | FactDocument f -> factTree f
+        | ModelledFactDocument mf -> modelledFactTree mf
         | MetricDefinitionDocument d -> metricDefinitionTree d
         | SubjectDefinitionDocument d -> subjectDefinitionTree d
         | MetricRegistryDocument ds ->
@@ -775,6 +1035,7 @@ module FactWire =
 
     let private documentKinds = [
         "fact"
+        "modelled-fact"
         "metricDefinition"
         "subjectDefinition"
         "metricRegistry"
@@ -785,12 +1046,18 @@ module FactWire =
         "renderedValue"
     ]
 
-    let private readParsed (text: string) (raw: JsonValue) : ReadDocument =
+    let private readParsed (expectedKind: string option) (text: string) (raw: JsonValue) : ReadDocument =
         let ctx = Ctx(false)
 
+        let allowedKinds =
+            match expectedKind with
+            | Some k -> [ k ]
+            | None -> documentKinds
+
         let doc =
-            match kindOf raw "$" documentKinds with
-            | "fact" -> FactDocument(readFact ctx raw "$")
+            match kindOf raw "$" allowedKinds with
+            | "fact" -> FactDocument(readFactRecord ctx raw "$")
+            | "modelled-fact" -> ModelledFactDocument(readModelledFact ctx raw "$")
             | "metricDefinition" -> MetricDefinitionDocument(readMetricDefinition ctx raw "$")
             | "subjectDefinition" -> SubjectDefinitionDocument(readSubjectDefinition ctx raw "$")
             | "metricRegistry" ->
@@ -876,7 +1143,7 @@ module FactWire =
                         "fresh"
                     ]
 
-                let fact = readFact ctx (get m "fact") "$.fact"
+                let fact = readFactRecord ctx (get m "fact") "$.fact"
                 let staleness = readStaleness ctx (get m "staleness") "$.staleness"
                 let current = bool' (get m "current") "$.current"
                 let at = instant (get m "at") "$.at"
@@ -914,27 +1181,36 @@ module FactWire =
             UnknownMembers = List.ofSeq ctx.Unknown
         }
 
-    /// Reads a document's text, applying every rule and law a reader applies, or refuses it for one
-    /// named class.
-    let readText (text: string) : Result<ReadDocument, Refusal> =
+    let private readTextAs (expectedKind: string option) (text: string) : Result<ReadDocument, Refusal> =
         try
-            if text.Length > 0 && text[0] = '﻿' then
+            if isNull text then
+                refuse RefusalClass.ShapeInvalid "$" "expected a document"
+
+            if text.Length > 0 && text[0] = '\uFEFF' then
                 refuse RefusalClass.NotCanonical "$" "a byte-order mark"
 
             match Json.parse text with
             | Error why -> refuse RefusalClass.ShapeInvalid "$" ("not JSON: " + why)
-            | Ok raw -> Ok(readParsed text raw)
+            | Ok raw -> Ok(readParsed expectedKind text raw)
         with Refused r ->
             Error r
 
-    /// Reads a document's bytes (UTF-8, no byte-order mark), or refuses it.
-    let read (bytes: byte[]) : Result<ReadDocument, Refusal> =
-        if bytes.Length >= 3 && bytes[0] = 0xEFuy && bytes[1] = 0xBBuy && bytes[2] = 0xBFuy then
+    let private readBytesAs (expectedKind: string option) (bytes: byte[]) : Result<ReadDocument, Refusal> =
+        if isNull bytes then
+            Error(Refusal.make RefusalClass.ShapeInvalid "$" "expected bytes")
+        elif bytes.Length >= 3 && bytes[0] = 0xEFuy && bytes[1] = 0xBBuy && bytes[2] = 0xBFuy then
             Error(Refusal.make RefusalClass.NotCanonical "$" "a byte-order mark")
         else
             match Json.decodeUtf8 bytes with
             | None -> Error(Refusal.make RefusalClass.NotCanonical "$" "the bytes are not UTF-8")
-            | Some text -> readText text
+            | Some text -> readTextAs expectedKind text
+
+    /// Reads a document's text, applying every rule and law a reader applies, or refuses it for one
+    /// named class.
+    let readText (text: string) : Result<ReadDocument, Refusal> = readTextAs None text
+
+    /// Reads a document's bytes (UTF-8, no byte-order mark), or refuses it.
+    let read (bytes: byte[]) : Result<ReadDocument, Refusal> = readBytesAs None bytes
 
     /// The canonical text of `doc`, checked: the text is read back under every rule a reader
     /// applies, so what this writes is what a conformant reader accepts. A fact with a stale id, a
@@ -966,15 +1242,36 @@ module FactWire =
     let subjectDigest (d: SubjectDefinition) : Result<string, Refusal> =
         writeBytes (SubjectDefinitionDocument d) |> Result.map definitionDigest
 
-    /// Reads one fact document.
+    /// Reads one observed fact document from text. Any other document kind (including
+    /// `"modelled-fact"`) is refused with `RefusalClass.KindUnknown` (§11.6).
     let readFactText (text: string) : Result<Fact, Refusal> =
-        match readText text with
+        match readTextAs (Some Fact.IdLabel) text with
+        | Ok { Document = FactDocument f } -> Ok f
+        | Ok _ -> Error(Refusal.make RefusalClass.KindUnknown "$.kind" "expected 'fact'")
+        | Error r -> Error r
+
+    /// Reads one observed fact document from UTF-8 bytes (no byte-order mark). Any other document
+    /// kind (including `"modelled-fact"`) is refused with `RefusalClass.KindUnknown` (§11.6).
+    let readFact (bytes: byte[]) : Result<Fact, Refusal> =
+        match readBytesAs (Some Fact.IdLabel) bytes with
         | Ok { Document = FactDocument f } -> Ok f
         | Ok _ -> Error(Refusal.make RefusalClass.KindUnknown "$.kind" "expected 'fact'")
         | Error r -> Error r
 
     /// The canonical text of one fact, checked.
     let writeFact (f: Fact) : Result<string, Refusal> = write (FactDocument f)
+
+    let internal readModelledFactText (text: string) : Result<ModelledFact, Refusal> =
+        match readTextAs (Some ModelledFact.IdLabel) text with
+        | Ok { Document = ModelledFactDocument mf } -> Ok mf
+        | Ok _ -> Error(Refusal.make RefusalClass.KindUnknown "$.kind" "expected 'modelled-fact'")
+        | Error r -> Error r
+
+    let internal readModelledFactBytes (bytes: byte[]) : Result<ModelledFact, Refusal> =
+        match readBytesAs (Some ModelledFact.IdLabel) bytes with
+        | Ok { Document = ModelledFactDocument mf } -> Ok mf
+        | Ok _ -> Error(Refusal.make RefusalClass.KindUnknown "$.kind" "expected 'modelled-fact'")
+        | Error r -> Error r
 
     /// Checks a fact read from data at rest under every rule a reader applies to a fact, its id
     /// verified, except the token rules (§3.5, the legacy reader's tolerance): a hierarchy, path member,
@@ -984,6 +1281,46 @@ module FactWire =
         try
             match Json.parse (encode (FactDocument f)) with
             | Error why -> refuse RefusalClass.ShapeInvalid "$" ("not JSON: " + why)
-            | Ok raw -> Ok(readFact (Ctx(true)) raw "$")
+            | Ok raw -> Ok(readFactRecord (Ctx(true)) raw "$")
         with Refused r ->
             Error r
+
+/// The canonical codec for `ModelledFact` documents (FACT_WIRE.md §11): reads only
+/// `"modelled-fact"` documents (strictly refusing observed `"fact"` or any other document kind
+/// with `RefusalClass.KindUnknown`) and writes canonical JSON verified against every specification
+/// rule.
+[<RequireQualifiedAccess>]
+module ModelledFactWire =
+
+    /// The document kind tag distinguishing a `ModelledFact` from an observed `Fact` (§11.1).
+    [<Literal>]
+    let DocumentKind = "modelled-fact"
+
+    /// The wire version this codec reads and writes.
+    [<Literal>]
+    let WireVersion = 1
+
+    /// The canonical encoding of `mf` (§3, §11), unchecked: a record built in code is written as it
+    /// is. `write` is the checked form.
+    let encode (mf: ModelledFact) : string =
+        FactWire.encode (ModelledFactDocument mf)
+
+    /// Reads one `ModelledFact` document from text, verifying every §11 rule and recomputing its
+    /// id. Observed `Fact` documents and all other document kinds are refused with
+    /// `RefusalClass.KindUnknown` (§11.6).
+    let readText (text: string) : Result<ModelledFact, Refusal> = FactWire.readModelledFactText text
+
+    /// Reads one `ModelledFact` document from UTF-8 bytes (no byte-order mark), verifying every §11
+    /// rule and recomputing its id. Observed `Fact` documents and all other document kinds are
+    /// refused with `RefusalClass.KindUnknown` (§11.6).
+    let read (bytes: byte[]) : Result<ModelledFact, Refusal> = FactWire.readModelledFactBytes bytes
+
+    /// The canonical JSON text of `mf`, checked: the text is read back under every rule a reader
+    /// applies, so a mismatched id, invalid token, bad content address or invalid uncertainty is
+    /// refused at the writer.
+    let write (mf: ModelledFact) : Result<string, Refusal> =
+        FactWire.write (ModelledFactDocument mf)
+
+    /// `write`, as UTF-8 bytes.
+    let writeBytes (mf: ModelledFact) : Result<byte[], Refusal> =
+        FactWire.writeBytes (ModelledFactDocument mf)

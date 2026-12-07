@@ -17,19 +17,50 @@ The wire format is versioned separately, by the Fact wire specification's `wireV
 is the specification's to make first; this package follows it, and a package version that reads or writes a new
 wire version is a breaking change here.
 
-## 0.3.1 — DRAFT
+## 0.4.0 — DRAFT
 
-**A non-breaking defensive hardening release.** The internal JSON reader (`Json.parse`, reached through `FactWire.read`,
-`FactWire.readText`, `FactWire.readFactText` and `LegacyFact.read`) bounds container nesting depth to `64` levels,
-refusing deeper documents cleanly with `RefusalClass.ShapeInvalid` rather than overflowing the call stack on .NET or
-JavaScript hosts.
+**A breaking release.** Adds the `ModelledFact` document kind (Fact wire specification version 1, revision 1.4, §11)
+for published model outputs and approved model quantities, alongside defensive JSON parser nesting-depth bounding
+(`DECISIONS.md` D17). Certified against the Fact wire specification version 1, revision 1.4 (corpus of 196 vectors
+and 23 relations, on .NET and under Fable).
 
-- **Unchanged:** every public type, member, signature, fact id, lineage key, definition digest and rendering; every
-  valid Fact wire document (maximum nesting depth 6) and every vector of the conformance corpus (161 vectors and 14
-  relations, on .NET and under Fable) read and write identically.
+**Breaking — what a consumer of 0.3.0 must change:**
+
+- `FactDocument` gains a tenth union case, `ModelledFactDocument of ModelledFact` (`FACT_WIRE.md` §9.6). Because
+  `FactDocument` is closed by the specification (`FS0025` is an error here), an exhaustive pattern match on
+  `FactDocument` must handle `ModelledFactDocument`.
+- **Behaviour (tightened kind check on typed readers):** `FactWire.readFactText` checks `kind = "fact"` before
+  validating the record body, matching `FACT_WIRE.md` §11.6. A malformed document carrying another kind (such as
+  `"modelled-fact"`) is now refused as `RefusalClass.KindUnknown` rather than a body-level refusal class.
+- **Unchanged closed vocabulary:** `RefusalClass` stays closed at its 22 codes (`FACT_WIRE.md` §3.6, §11.6).
+  `ModelledFact` reuses `kind-unknown`, `shape-invalid`, `fact-id-mismatch`, `token-invalid`, `decimal-invalid`,
+  `interval-inverted`, `instant-invalid` and `not-canonical`, so no exhaustive match on `RefusalClass` breaks.
+
+**Additive:**
+
+- **ModelledFact kernel types (`ModelledFact.fs`):** `ModelRunMode` (`Frozen`, `ExtendedPreview`, `RefitPreview`,
+  `Promoted`, with `ModelRunMode.code`, `all`, `tryParse`), `ModelProvenance`, `ModelUncertainty`, `ModelledFact`,
+  and `ModelledFact` identity functions (`IdLabel = "modelled-fact"`, `identityFields`, `compute`, `computeFor`,
+  `stamp`, `verifyId`). Field 1 of the identity frame is `"modelled-fact"` (where `Fact` carries `"fact"`), each of
+  the six `ModelProvenance` members occupies its own length-prefixed frame field, `Fact.valueHash` enters the frame
+  unconditionally, and `ModelUncertainty` stays outside identity.
+- **Typed wire codecs (`FactWire.fs`):** `ModelledFactWire` (`DocumentKind`, `WireVersion`, `encode`, `read`,
+  `readText`, `write`, `writeBytes`) reads only `"modelled-fact"` documents and refuses observed `"fact"` (or any
+  other document kind) with `RefusalClass.KindUnknown`; `FactWire.readFact` reads observed `"fact"` UTF-8 bytes
+  symmetrically with `FactWire.readFactText` and refuses `"modelled-fact"` with `RefusalClass.KindUnknown`.
+
+**Non-breaking defensive hardening (folded from the untagged 0.3.1 draft):**
+
+- The internal JSON reader (`Json.parse`, reached through `FactWire.read`, `FactWire.readText`, `FactWire.readFact`,
+  `FactWire.readFactText`, `ModelledFactWire.read`, `ModelledFactWire.readText` and `LegacyFact.read`) bounds
+  container nesting depth to `64` levels, refusing deeper documents cleanly with `RefusalClass.ShapeInvalid` rather
+  than overflowing the call stack on .NET or JavaScript hosts.
 - **Distribution `valueText` (`FACT_WIRE.md` §4.4):** intentionally unchanged (`dist:<key>=<decimal>;...`). `FactWire`
-  already refuses `=` and `;` in distribution bucket keys (`token-invalid`, §3.5), while `LegacyFact.read` retains the
-  unescaped form for stored pre-specification facts (`DECISIONS.md` D14).
+  and `ModelledFactWire` refuse `=` and `;` in distribution bucket keys and uncertainty `distributionSummary` keys
+  (`token-invalid`, §3.5), while `LegacyFact.read` retains the unescaped form for stored pre-specification facts
+  (`DECISIONS.md` D14).
+- **Existing facts unchanged:** every observed `Fact` type, id, lineage key, definition digest, rendering, and legacy
+  read is identical to 0.3.0.
 
 ## 0.3.0 — released 2026-12-01 as `v0.3.0`
 

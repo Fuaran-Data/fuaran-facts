@@ -21,6 +21,7 @@
     <Compile Include="..\Certify.fs" Link="Certify.fs" />
     <Compile Include="..\SameInputs.fs" Link="SameInputs.fs" />
     <Compile Include="..\LegacyShape.fs" Link="LegacyShape.fs" />
+    <Compile Include="..\ModelledFactTests.fs" Link="ModelledFactTests.fs" />
     <Compile Include="Main.fs" />
   </ItemGroup>
   <ItemGroup>
