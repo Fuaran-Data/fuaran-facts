@@ -23,8 +23,8 @@ module internal Json =
     /// Strict UTF-8: no overlong form, no surrogate code point, nothing above U+10FFFF, no
     /// truncated sequence. `None` for bytes that are not UTF-8.
     let decodeUtf8 (bytes: byte[]) : string option =
-        let sb = System.Text.StringBuilder()
         let n = bytes.Length
+        let sb = System.Text.StringBuilder(n)
         let mutable i = 0
         let mutable ok = true
 
@@ -90,16 +90,21 @@ module internal Json =
     [<Literal>]
     let MaxDepth = 64
 
-    let private parseNonNull (text: string) : Result<JsonValue, string> =
+    let private parseNonNull (text: string) : Result<JsonValue * bool, string> =
         let n = text.Length
         let mutable pos = 0
+        let mutable canonicalFormat = true
 
         let fail (msg: string) =
             raise (JsonSyntax(sprintf "%s at %d" msg pos))
 
         let skipWs () =
-            while pos < n && isWs text[pos] do
+            if pos < n && isWs text[pos] then
+                canonicalFormat <- false
                 pos <- pos + 1
+
+                while pos < n && isWs text[pos] do
+                    pos <- pos + 1
 
         let expect (c: char) =
             if pos < n && text[pos] = c then
@@ -108,66 +113,105 @@ module internal Json =
                 fail (sprintf "expected '%c'" c)
 
         let literal (word: string) (v: JsonValue) =
-            if pos + word.Length <= n && text.Substring(pos, word.Length) = word then
-                pos <- pos + word.Length
-                v
+            let wl = word.Length
+
+            if pos + wl <= n then
+                let mutable i = 0
+                let mutable matched = true
+
+                while matched && i < wl do
+                    if text[pos + i] <> word[i] then
+                        matched <- false
+                    else
+                        i <- i + 1
+
+                if matched then
+                    pos <- pos + wl
+                    v
+                else
+                    fail "unexpected token"
             else
                 fail "unexpected token"
 
         let parseString () : string =
             expect '"'
-            let sb = System.Text.StringBuilder()
-            let mutable fin = false
+            let start = pos
 
-            while not fin do
-                if pos >= n then
-                    fail "unterminated string"
+            while pos < n && text[pos] <> '"' && text[pos] <> '\\' && int text[pos] >= 0x20 do
+                pos <- pos + 1
 
-                let c = text[pos]
+            if pos < n && text[pos] = '"' then
+                let len = pos - start
+                pos <- pos + 1
+                if len = 0 then "" else text.Substring(start, len)
+            else
+                let sb = System.Text.StringBuilder((pos - start) + 16)
 
-                if c = '"' then
-                    pos <- pos + 1
-                    fin <- true
-                elif c = '\\' then
-                    if pos + 1 >= n then
-                        fail "unterminated escape"
+                if pos > start then
+                    sb.Append(text, start, pos - start) |> ignore
 
-                    let e = text[pos + 1]
-                    pos <- pos + 2
+                let mutable fin = false
 
-                    match e with
-                    | '"' -> sb.Append('"') |> ignore
-                    | '\\' -> sb.Append('\\') |> ignore
-                    | '/' -> sb.Append('/') |> ignore
-                    | 'b' -> sb.Append('\b') |> ignore
-                    | 'f' -> sb.Append('\012') |> ignore
-                    | 'n' -> sb.Append('\n') |> ignore
-                    | 'r' -> sb.Append('\r') |> ignore
-                    | 't' -> sb.Append('\t') |> ignore
-                    | 'u' ->
-                        if pos + 4 > n then
-                            fail "short \\u escape"
+                while not fin do
+                    if pos >= n then
+                        fail "unterminated string"
 
-                        let mutable v = 0
+                    let c = text[pos]
 
-                        for k in 0..3 do
-                            let h = hexValue text[pos + k]
+                    if c = '"' then
+                        pos <- pos + 1
+                        fin <- true
+                    elif c = '\\' then
+                        if pos + 1 >= n then
+                            fail "unterminated escape"
 
-                            if h < 0 then
-                                fail "bad \\u escape"
+                        let e = text[pos + 1]
+                        pos <- pos + 2
 
-                            v <- v * 16 + h
+                        match e with
+                        | '"' -> sb.Append('"') |> ignore
+                        | '\\' -> sb.Append('\\') |> ignore
+                        | '/' ->
+                            canonicalFormat <- false
+                            sb.Append('/') |> ignore
+                        | 'b' -> sb.Append('\b') |> ignore
+                        | 'f' -> sb.Append('\012') |> ignore
+                        | 'n' -> sb.Append('\n') |> ignore
+                        | 'r' -> sb.Append('\r') |> ignore
+                        | 't' -> sb.Append('\t') |> ignore
+                        | 'u' ->
+                            if pos + 4 > n then
+                                fail "short \\u escape"
 
-                        sb.Append(char v) |> ignore
-                        pos <- pos + 4
-                    | _ -> fail "bad escape"
-                elif int c < 0x20 then
-                    fail "control character in a string"
-                else
-                    sb.Append(c) |> ignore
-                    pos <- pos + 1
+                            let mutable v = 0
+                            let mutable upperHex = false
 
-            sb.ToString()
+                            for k = 0 to 3 do
+                                let hc = text[pos + k]
+
+                                if hc >= 'A' && hc <= 'F' then
+                                    upperHex <- true
+
+                                let h = hexValue hc
+
+                                if h < 0 then
+                                    fail "bad \\u escape"
+
+                                v <- v * 16 + h
+
+                            if upperHex || v >= 0x20 || v = 8 || v = 9 || v = 10 || v = 12 || v = 13 then
+                                canonicalFormat <- false
+
+                            sb.Append(char v) |> ignore
+                            pos <- pos + 4
+                        | _ -> fail "bad escape"
+                    elif int c < 0x20 then
+                        fail "control character in a string"
+                    else
+                        sb.Append(c) |> ignore
+                        pos <- pos + 1
+
+                sb.ToString()
 
         let parseNumber () : JsonValue =
             let start = pos
@@ -184,17 +228,22 @@ module internal Json =
                 pos <- pos + 1
 
             if pos < n && text[pos] = '0' then
+                if pos > start then
+                    canonicalFormat <- false
+
                 pos <- pos + 1
             elif digits () = 0 then
                 fail "bad number"
 
             if pos < n && text[pos] = '.' then
+                canonicalFormat <- false
                 pos <- pos + 1
 
                 if digits () = 0 then
                     fail "bad fraction"
 
             if pos < n && (text[pos] = 'e' || text[pos] = 'E') then
+                canonicalFormat <- false
                 pos <- pos + 1
 
                 if pos < n && (text[pos] = '+' || text[pos] = '-') then
@@ -220,22 +269,46 @@ module internal Json =
 
                 pos <- pos + 1
                 skipWs ()
-                let members = ResizeArray<string * JsonValue>()
-                let mutable seen = Set.empty<string>
 
                 if pos < n && text[pos] = '}' then
                     pos <- pos + 1
+                    JObject []
                 else
+                    let members = ResizeArray<string * JsonValue>(8)
+                    let mutable seen = Set.empty<string>
+                    let mutable useSet = false
                     let mutable fin = false
 
                     while not fin do
                         skipWs ()
                         let k = parseString ()
 
-                        if Set.contains k seen then
-                            fail (sprintf "duplicate member '%s'" k)
+                        if useSet then
+                            if Set.contains k seen then
+                                fail (sprintf "duplicate member '%s'" k)
 
-                        seen <- Set.add k seen
+                            seen <- Set.add k seen
+                        else
+                            let count = members.Count
+                            let mutable idx = 0
+
+                            while idx < count do
+                                let existing, _ = members[idx]
+
+                                if existing = k then
+                                    fail (sprintf "duplicate member '%s'" k)
+
+                                idx <- idx + 1
+
+                            if count = 16 then
+                                useSet <- true
+
+                                for j = 0 to count - 1 do
+                                    let existing, _ = members[j]
+                                    seen <- Set.add existing seen
+
+                                seen <- Set.add k seen
+
                         skipWs ()
                         expect ':'
                         let v = value nextDepth
@@ -248,7 +321,12 @@ module internal Json =
                             expect '}'
                             fin <- true
 
-                JObject(List.ofSeq members)
+                    let mutable acc = []
+
+                    for idx = members.Count - 1 downto 0 do
+                        acc <- members[idx] :: acc
+
+                    JObject acc
             | '[' ->
                 let nextDepth = depth + 1
 
@@ -257,11 +335,12 @@ module internal Json =
 
                 pos <- pos + 1
                 skipWs ()
-                let items = ResizeArray<JsonValue>()
 
                 if pos < n && text[pos] = ']' then
                     pos <- pos + 1
+                    JArray []
                 else
+                    let items = ResizeArray<JsonValue>(4)
                     let mutable fin = false
 
                     while not fin do
@@ -274,7 +353,12 @@ module internal Json =
                             expect ']'
                             fin <- true
 
-                JArray(List.ofSeq items)
+                    let mutable acc = []
+
+                    for idx = items.Count - 1 downto 0 do
+                        acc <- items[idx] :: acc
+
+                    JArray acc
             | '"' -> JString(parseString ())
             | 't' -> literal "true" (JBool true)
             | 'f' -> literal "false" (JBool false)
@@ -289,16 +373,24 @@ module internal Json =
             if pos <> n then
                 fail "trailing content"
 
-            Ok v
+            Ok(v, canonicalFormat)
         with JsonSyntax msg ->
             Error msg
 
-    /// Parses JSON text (RFC 8259; whitespace allowed). `Error` names where it stops being JSON.
-    let parse (text: string) : Result<JsonValue, string> =
+    /// Parses JSON text (RFC 8259; whitespace allowed) and also reports whether the token stream
+    /// obeyed canonical formatting (no insignificant whitespace, canonical string escapes, and
+    /// canonical integer tokens).
+    let parseChecked (text: string) : Result<JsonValue * bool, string> =
         if isNull text then
             Error "null input"
         else
             parseNonNull text
+
+    /// Parses JSON text (RFC 8259; whitespace allowed). `Error` names where it stops being JSON.
+    let parse (text: string) : Result<JsonValue, string> =
+        match parseChecked text with
+        | Ok(v, _) -> Ok v
+        | Error e -> Error e
 
     let private writeString (sb: System.Text.StringBuilder) (s: string) =
         sb.Append('"') |> ignore
@@ -322,7 +414,7 @@ module internal Json =
     /// The canonical encoding (§3.1): no whitespace, records in the order given, maps in ordinal key
     /// order, strings escaped with lower-case hex.
     let write (v: JsonValue) : string =
-        let sb = System.Text.StringBuilder()
+        let sb = System.Text.StringBuilder(256)
 
         let rec go (v: JsonValue) =
             match v with
@@ -333,13 +425,14 @@ module internal Json =
             | JString s -> writeString sb s
             | JArray items ->
                 sb.Append('[') |> ignore
+                let mutable first = true
 
-                items
-                |> List.iteri (fun i x ->
-                    if i > 0 then
+                for x in items do
+                    if not first then
                         sb.Append(',') |> ignore
 
-                    go x)
+                    first <- false
+                    go x
 
                 sb.Append(']') |> ignore
             | JObject members -> pairs members
@@ -347,15 +440,16 @@ module internal Json =
 
         and pairs (members: (string * JsonValue) list) =
             sb.Append('{') |> ignore
+            let mutable first = true
 
-            members
-            |> List.iteri (fun i (k, x) ->
-                if i > 0 then
+            for (k, x) in members do
+                if not first then
                     sb.Append(',') |> ignore
 
+                first <- false
                 writeString sb k
                 sb.Append(':') |> ignore
-                go x)
+                go x
 
             sb.Append('}') |> ignore
 

@@ -1258,6 +1258,251 @@ let corpusTests =
         }
     ]
 
+let allocationTests =
+    testList "reader allocation bounds (DECISIONS.md D19)" [
+        test "FactWire.readFactText allocates within the stated multiple of document size" {
+            let manifest, readFile = corpusOrFail ()
+
+            let corpusFacts =
+                manifest.Vectors
+                |> List.choose (fun v ->
+                    if v.RejectClass.IsSome then
+                        None
+                    else
+                        let text = Text.Encoding.UTF8.GetString(readFile v.File)
+
+                        match FactWire.readFactText text with
+                        | Ok _ -> Some(v.Id, text, Text.Encoding.UTF8.GetByteCount text)
+                        | Error _ -> None)
+
+            Expect.isGreaterThan corpusFacts.Length 20 "corpus holds valid fact vectors"
+
+            let tableCellSubject = {
+                Hierarchy = "geo"
+                Path = [ "eu"; "uk"; "store-42" ]
+            }
+
+            let tableCellMetric = MetricRef "daily_revenue"
+
+            let tableCellPeriod = {
+                From = at "2026-03-01T00:00:00Z"
+                To = at "2026-03-02T00:00:00Z"
+                Label = Some "2026-03-01"
+            }
+
+            let tableCellAsOf = at "2026-03-02T06:15:30Z"
+
+            let tableCellMethod =
+                Computed(
+                    "rollup.daily",
+                    "1.0.0",
+                    "sha256:1111111111111111111111111111111111111111111111111111111111111111"
+                )
+
+            let tableCellEvidence = {
+                ResultRef = Some "sha256:2222222222222222222222222222222222222222222222222222222222222222"
+                InputHashes = [
+                    "sha256:3333333333333333333333333333333333333333333333333333333333333333"
+                    "sha256:4444444444444444444444444444444444444444444444444444444444444444"
+                ]
+                TriggerRef = None
+            }
+
+            let tableCellId =
+                Fact.compute
+                    tableCellSubject
+                    tableCellMetric
+                    tableCellPeriod
+                    tableCellMethod
+                    tableCellEvidence.InputHashes
+
+            let tableCellFact = {
+                FactId = tableCellId
+                Subject = tableCellSubject
+                Metric = tableCellMetric
+                Value = Scalar(d "148250.75")
+                Period = tableCellPeriod
+                AsOf = tableCellAsOf
+                Method = tableCellMethod
+                Evidence = tableCellEvidence
+                Confidence = None
+                Supersedes = None
+                Disclosure = Surfaceable
+            }
+
+            let tableCellText = ok (FactWire.writeFact tableCellFact)
+            let tableCellBytes = Text.Encoding.UTF8.GetByteCount tableCellText
+
+            let measureBytesPerRead (text: string) : float =
+                let mutable last = Unchecked.defaultof<Result<Fact, Refusal>>
+
+                for _ = 1 to 200 do
+                    last <- FactWire.readFactText text
+
+                let iters = 500
+                let before = GC.GetAllocatedBytesForCurrentThread()
+
+                for _ = 1 to iters do
+                    last <- FactWire.readFactText text
+
+                let after = GC.GetAllocatedBytesForCurrentThread()
+                Expect.isOk last "measured read succeeded"
+                float (after - before) / float iters
+
+            // Target bounds (DECISIONS.md D19), with headroom covering both Release and Debug builds:
+            //   - table-cell canonical fact (~867 B): <= 4.0x (measured ~3.4x; ~0.6x headroom)
+            //   - computed canonical corpus facts:    <= 5.0x (measured ~3.4x-3.6x; ~1.4x headroom)
+            //   - humanAsserted corpus facts (2 SHA): <= 6.5x (measured ~4.9x-6.0x; ~0.5x headroom)
+            //   - mean across all valid corpus facts: <= 5.5x (measured ~4.6x-4.7x; ~0.8x headroom)
+            let tableCellAlloc = measureBytesPerRead tableCellText
+            let tableCellRatio = tableCellAlloc / float tableCellBytes
+
+            Expect.isLessThanOrEqual
+                tableCellRatio
+                4.0
+                (sprintf
+                    "table-cell fact (%d B) allocated %.0f B (%.2fx), exceeding 4.0x target"
+                    tableCellBytes
+                    tableCellAlloc
+                    tableCellRatio)
+
+            let byId = corpusFacts |> List.map (fun (id, t, b) -> id, (t, b)) |> Map.ofList
+
+            let computedSpotChecks = [
+                "identity/computed-scalar"
+                "identity/computed-fractional-instants"
+                "lineage/computed-scalar"
+                "identity/computed-non-ascii"
+            ]
+
+            for id in computedSpotChecks do
+                let text, bytes = byId |> Map.find id
+                let alloc = measureBytesPerRead text
+                let ratio = alloc / float bytes
+
+                Expect.isLessThanOrEqual
+                    ratio
+                    5.0
+                    (sprintf "%s (%d B) allocated %.0f B (%.2fx), exceeding 5.0x target" id bytes alloc ratio)
+
+            let assertedSpotChecks = [
+                "identity/asserted-scalar"
+                "identity/asserted-interval"
+                "identity/asserted-distribution"
+            ]
+
+            for id in assertedSpotChecks do
+                let text, bytes = byId |> Map.find id
+                let alloc = measureBytesPerRead text
+                let ratio = alloc / float bytes
+
+                Expect.isLessThanOrEqual
+                    ratio
+                    6.5
+                    (sprintf "%s (%d B) allocated %.0f B (%.2fx), exceeding 6.5x target" id bytes alloc ratio)
+
+            let corpusArr = corpusFacts |> List.toArray
+            let totalDocBytes = corpusArr |> Array.sumBy (fun (_, _, b) -> b)
+
+            for _ = 1 to 20 do
+                for (_, t, _) in corpusArr do
+                    ignore (FactWire.readFactText t)
+
+            let rounds = 40
+            let beforeAll = GC.GetAllocatedBytesForCurrentThread()
+
+            for _ = 1 to rounds do
+                for (_, t, _) in corpusArr do
+                    match FactWire.readFactText t with
+                    | Ok _ -> ()
+                    | Error r -> failtestf "corpus fact failed: %A" r
+
+            let afterAll = GC.GetAllocatedBytesForCurrentThread()
+            let meanAllRatio = float (afterAll - beforeAll) / float (rounds * totalDocBytes)
+
+            Expect.isLessThanOrEqual
+                meanAllRatio
+                5.5
+                (sprintf "mean across %d corpus facts was %.2fx, exceeding 5.5x target" corpusArr.Length meanAllRatio)
+        }
+
+        test "fast reader preserves canonical escape, surrogate and id-frame parity" {
+            // Canonical escapes (\" \\ \n \t \u001f) and supplementary Unicode surrogate pairs (U+1F4CA).
+            let subj = {
+                Hierarchy = "geo"
+                Path = [ "a\"b"; "c\\d"; "line1\nline2\t\u001f\U0001F4CA" ]
+            }
+
+            let metric = MetricRef "note_metric"
+            let value = Categorical "val\"with\\escapes\u0007\U0001F4CA"
+
+            let period = {
+                From = at "2026-03-01T00:00:00.125Z"
+                To = at "2026-03-02T00:00:00.5Z"
+                Label = Some "label\r\n"
+            }
+
+            let method = HumanAsserted "alice\"smith"
+
+            let evidence = {
+                ResultRef = Some "ref\\1"
+                InputHashes = [ "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" ]
+                TriggerRef = None
+            }
+
+            let id =
+                Fact.compute subj metric period method (Fact.effectiveInputHashes method evidence value)
+
+            // Verify direct Fact.compute agrees with Frame.digest (Fact.identityFields ...).
+            let refId =
+                Frame.digest (
+                    Fact.identityFields subj metric period method (Fact.effectiveInputHashes method evidence value)
+                )
+
+            Expect.equal id refId "direct Fact.compute matches Frame.digest (Fact.identityFields ...)"
+
+            let fact = {
+                FactId = id
+                Subject = subj
+                Metric = metric
+                Value = value
+                Period = period
+                AsOf = at "2026-03-02T00:00:00Z"
+                Method = method
+                Evidence = evidence
+                Confidence =
+                    Some {
+                        Value = d "0.95"
+                        Basis = Some "panel"
+                    }
+                Supersedes = None
+                Disclosure = Restricted "policy\\A"
+            }
+
+            let wire = ok (FactWire.writeFact fact)
+            Expect.equal (ok (FactWire.readFactText wire)) fact "canonical escaped fact round-trips identically"
+
+            // Non-canonical escape (\/ or \u0041 or uppercase \u001F or \u000a) must still be refused NotCanonical at "$".
+            let badSlash = wire.Replace("panel", "p\\/anel")
+            let badUpperHex = wire.Replace("\\u001f", "\\u001F")
+            let badLongEscape = wire.Replace("\\n", "\\u000a")
+            let badAsciiEscape = wire.Replace("geo", "\\u0067eo")
+
+            for label, mutated in
+                [
+                    "escaped slash", badSlash
+                    "uppercase \\u hex", badUpperHex
+                    "\\u000a instead of \\n", badLongEscape
+                    "\\u0067 instead of g", badAsciiEscape
+                ] do
+                match FactWire.readFactText mutated with
+                | Error r ->
+                    Expect.equal r.Class RefusalClass.NotCanonical (sprintf "%s refused as NotCanonical" label)
+                    Expect.equal r.At "$" (sprintf "%s refused at $" label)
+                | Ok _ -> failtestf "%s should have been refused" label
+        }
+    ]
+
 let all =
     testList "Fuaran.Facts" [
         identityTests
@@ -1271,4 +1516,5 @@ let all =
         legacyFactTests
         codecTests
         corpusTests
+        allocationTests
     ]

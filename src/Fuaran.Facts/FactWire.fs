@@ -91,31 +91,49 @@ module FactWire =
         | _ -> refuse RefusalClass.ShapeInvalid at "expected an object"
 
     /// The member's value (`Json.parse` refuses duplicate keys unconditionally).
-    let private tryMember (members: (string * JsonValue) list) (name: string) : JsonValue option =
-        members |> List.tryFind (fun (k, _) -> k = name) |> Option.map snd
+    let rec private tryMember (members: (string * JsonValue) list) (name: string) : JsonValue option =
+        match members with
+        | [] -> None
+        | (k, v) :: tail -> if k = name then Some v else tryMember tail name
 
-    let private get (members: (string * JsonValue) list) (name: string) : JsonValue =
-        match tryMember members name with
-        | Some v -> v
-        | None -> JNull
+    let rec private get (members: (string * JsonValue) list) (name: string) : JsonValue =
+        match members with
+        | [] -> JNull
+        | (k, v) :: tail -> if k = name then v else get tail name
+
+    let rec private hasMember (members: (string * JsonValue) list) (name: string) : bool =
+        match members with
+        | [] -> false
+        | (k, _) :: tail -> if k = name then true else hasMember tail name
+
+    let rec private containsName (names: string list) (k: string) : bool =
+        match names with
+        | [] -> false
+        | h :: tail -> if h = k then true else containsName tail k
 
     /// Takes the declared members of a record, noting any member it does not declare and verifying
     /// declared member order independently of unknown extension members (§3.1 rule 3, §3.2).
     let private members (ctx: Ctx) (v: JsonValue) (at: string) (names: string list) =
         let m = obj v at
+        let mutable expected = names
+        let mutable ordered = true
 
         for k, _ in m do
-            if not (List.contains k names) && not (ctx.Unknown.Contains(at + "." + k)) then
-                ctx.Unknown.Add(at + "." + k)
+            if containsName names k then
+                match expected with
+                | h :: tail when h = k -> expected <- tail
+                | _ -> ordered <- false
+            else
+                let path = at + "." + k
+
+                if not (ctx.Unknown.Contains path) then
+                    ctx.Unknown.Add path
 
         for name in names do
-            if (tryMember m name).IsNone then
+            if not (hasMember m name) then
                 refuse RefusalClass.ShapeInvalid at (sprintf "member '%s' is missing" name)
 
-        let knownInDoc =
-            m |> List.choose (fun (k, _) -> if List.contains k names then Some k else None)
-
-        if knownInDoc <> names then
+        if not ordered || not (List.isEmpty expected) then
             ctx.NoteNonCanonical(at, "declared members are not in declaration order")
 
         m
@@ -1076,7 +1094,12 @@ module FactWire =
         "renderedValue"
     ]
 
-    let private readParsed (expectedKind: string option) (text: string) (raw: JsonValue) : ReadDocument =
+    let private readParsed
+        (expectedKind: string option)
+        (text: string)
+        (isCanonicalFormat: bool)
+        (raw: JsonValue)
+        : ReadDocument =
         let ctx = Ctx(false)
 
         let allowedKinds =
@@ -1207,13 +1230,534 @@ module FactWire =
         | Some(at, msg) -> refuse RefusalClass.NotCanonical at msg
         | None -> ()
 
-        if ctx.Unknown.Count = 0 && encode doc <> text then
-            refuse RefusalClass.NotCanonical "$" "the bytes are not the canonical encoding of the document they read as"
+        if ctx.Unknown.Count = 0 then
+            let canonicalOk =
+                match doc with
+                | FactDocument _
+                | ModelledFactDocument _ -> isCanonicalFormat
+                | _ -> isCanonicalFormat && encode doc = text
+
+            if not canonicalOk then
+                refuse
+                    RefusalClass.NotCanonical
+                    "$"
+                    "the bytes are not the canonical encoding of the document they read as"
 
         {
             Document = doc
-            UnknownMembers = List.ofSeq ctx.Unknown
+            UnknownMembers = if ctx.Unknown.Count = 0 then [] else List.ofSeq ctx.Unknown
         }
+
+    // ── fast single-pass canonical fact reader ───────────────────────────────────────────────────
+    // Reads canonical `"fact"` documents (no whitespace, canonical string escapes, exact declaration
+    // order, no unknown members) in one pass without building a `JsonValue` tree or re-encoding.
+    // Every specification rule and `Fact.computeFor` id verification runs identically; on any
+    // deviation or error it returns `ValueNone` and falls back to `readTextAs`, so every refusal
+    // class, path, message and unknown-member tolerance is identical by construction.
+
+    let private hexDigit (c: char) : int =
+        if c >= '0' && c <= '9' then int c - int '0'
+        elif c >= 'a' && c <= 'f' then int c - int 'a' + 10
+        else -1
+
+    type private FastFactReader(text: string) =
+        let n = text.Length
+        let mutable pos = 0
+        let mutable ok = true
+
+        member _.Ok = ok
+        member _.AtEnd = ok && pos = n
+        member _.Fail() = ok <- false
+
+        member _.MatchChar(c: char) : bool =
+            if ok && pos < n && text[pos] = c then
+                pos <- pos + 1
+                true
+            else
+                ok <- false
+                false
+
+        member _.TryMatchChar(c: char) : bool =
+            if ok && pos < n && text[pos] = c then
+                pos <- pos + 1
+                true
+            else
+                false
+
+        member _.MatchLit(lit: string) : bool =
+            if not ok then
+                false
+            else
+                let len = lit.Length
+
+                if pos + len > n then
+                    ok <- false
+                    false
+                else
+                    let mutable i = 0
+
+                    while i < len && text[pos + i] = lit[i] do
+                        i <- i + 1
+
+                    if i = len then
+                        pos <- pos + len
+                        true
+                    else
+                        ok <- false
+                        false
+
+        member _.TryMatchLit(lit: string) : bool =
+            if not ok then
+                false
+            else
+                let len = lit.Length
+
+                if pos + len > n then
+                    false
+                else
+                    let mutable i = 0
+
+                    while i < len && text[pos + i] = lit[i] do
+                        i <- i + 1
+
+                    if i = len then
+                        pos <- pos + len
+                        true
+                    else
+                        false
+
+        member private this.ReadEscapedString(start: int, nonEmpty: bool, forbid1: int, forbid2: int) : string =
+            let sb = System.Text.StringBuilder((pos - start) + 16)
+
+            if pos > start then
+                sb.Append(text.Substring(start, pos - start)) |> ignore
+
+            let mutable fin = false
+
+            while ok && not fin do
+                if pos >= n then
+                    ok <- false
+                else
+                    let c = text[pos]
+
+                    if c = '"' then
+                        pos <- pos + 1
+                        fin <- true
+                    elif c = '\\' then
+                        if pos + 1 >= n then
+                            ok <- false
+                        else
+                            let e = text[pos + 1]
+                            pos <- pos + 2
+
+                            match e with
+                            | '"' -> sb.Append('"') |> ignore
+                            | '\\' -> sb.Append('\\') |> ignore
+                            | 'b' -> sb.Append('\b') |> ignore
+                            | 'f' -> sb.Append('\012') |> ignore
+                            | 'n' -> sb.Append('\n') |> ignore
+                            | 'r' -> sb.Append('\r') |> ignore
+                            | 't' -> sb.Append('\t') |> ignore
+                            | 'u' ->
+                                if pos + 4 > n then
+                                    ok <- false
+                                else
+                                    let h0 = hexDigit text[pos]
+                                    let h1 = hexDigit text[pos + 1]
+                                    let h2 = hexDigit text[pos + 2]
+                                    let h3 = hexDigit text[pos + 3]
+
+                                    if h0 < 0 || h1 < 0 || h2 < 0 || h3 < 0 then
+                                        ok <- false
+                                    else
+                                        let v = (h0 <<< 12) ||| (h1 <<< 8) ||| (h2 <<< 4) ||| h3
+
+                                        if v >= 0x20 || v = 8 || v = 9 || v = 10 || v = 12 || v = 13 then
+                                            ok <- false
+                                        else
+                                            sb.Append(char v) |> ignore
+                                            pos <- pos + 4
+                            | _ -> ok <- false
+                    elif int c < 0x20 then
+                        ok <- false
+                    else
+                        sb.Append(c) |> ignore
+                        pos <- pos + 1
+
+            if not ok then
+                ""
+            else
+                let res = sb.ToString()
+
+                if (nonEmpty && res.Length = 0) || not (TextRules.isWellFormed res) then
+                    ok <- false
+                    ""
+                elif forbid1 >= 0 || forbid2 >= 0 then
+                    let mutable i = 0
+
+                    while ok && i < res.Length do
+                        let code = int res[i]
+
+                        if code = forbid1 || code = forbid2 then
+                            ok <- false
+                        else
+                            i <- i + 1
+
+                    if ok then res else ""
+                else
+                    res
+
+        member this.ReadString(nonEmpty: bool, forbid1: int, forbid2: int) : string =
+            if not ok || pos >= n || text[pos] <> '"' then
+                ok <- false
+                ""
+            else
+                pos <- pos + 1
+                let start = pos
+                let mutable escaped = false
+                let mutable fin = false
+
+                while ok && not fin && not escaped do
+                    if pos >= n then
+                        ok <- false
+                    else
+                        let c = text[pos]
+
+                        if c = '"' then
+                            fin <- true
+                        elif c = '\\' then
+                            escaped <- true
+                        else
+                            let code = int c
+
+                            if code < 0x20 || code = forbid1 || code = forbid2 then
+                                ok <- false
+                            elif code >= 0xD800 && code <= 0xDFFF then
+                                if
+                                    code <= 0xDBFF
+                                    && pos + 1 < n
+                                    && int text[pos + 1] >= 0xDC00
+                                    && int text[pos + 1] <= 0xDFFF
+                                then
+                                    pos <- pos + 2
+                                else
+                                    ok <- false
+                            else
+                                pos <- pos + 1
+
+                if not ok then
+                    ""
+                elif escaped then
+                    this.ReadEscapedString(start, nonEmpty, forbid1, forbid2)
+                else
+                    let len = pos - start
+                    pos <- pos + 1
+
+                    if nonEmpty && len = 0 then
+                        ok <- false
+                        ""
+                    elif len = 0 then
+                        ""
+                    else
+                        text.Substring(start, len)
+
+        member this.ReadOptString(nonEmpty: bool) : string option =
+            if not ok then
+                None
+            elif this.TryMatchLit("null") then
+                None
+            else
+                let s = this.ReadString(nonEmpty, -1, -1)
+                if ok then Some s else None
+
+        member this.ReadInstant() : Instant =
+            if not ok || pos >= n || text[pos] <> '"' then
+                ok <- false
+                Instant.ofTicks 0L
+            else
+                pos <- pos + 1
+                let start = pos
+
+                while pos < n && text[pos] <> '"' && text[pos] <> '\\' && int text[pos] >= 0x20 do
+                    pos <- pos + 1
+
+                if pos >= n || text[pos] <> '"' then
+                    ok <- false
+                    Instant.ofTicks 0L
+                else
+                    let len = pos - start
+                    pos <- pos + 1
+
+                    match Instant.tryParseSlice text start len with
+                    | ValueSome inst -> inst
+                    | ValueNone ->
+                        ok <- false
+                        Instant.ofTicks 0L
+
+        member this.ReadDecimal() : DecimalText =
+            let s = this.ReadString(true, -1, -1)
+
+            if not ok then
+                decZero
+            else
+                match DecimalText.tryParseFast s with
+                | ValueSome d -> d
+                | ValueNone ->
+                    ok <- false
+                    decZero
+
+        member private this.ReadStringListItems(forbid1: int, forbid2: int, depth: int) : string list =
+            let s = this.ReadString(true, forbid1, forbid2)
+
+            if not ok then
+                []
+            elif this.TryMatchChar(',') then
+                if depth < 64 then
+                    s :: this.ReadStringListItems(forbid1, forbid2, depth + 1)
+                else
+                    let tail = ResizeArray<string>()
+                    let mutable more = true
+
+                    while ok && more do
+                        let item = this.ReadString(true, forbid1, forbid2)
+
+                        if ok then
+                            tail.Add(item)
+
+                            if this.TryMatchChar(',') then
+                                ()
+                            elif this.MatchChar(']') then
+                                more <- false
+
+                    if ok then s :: List.ofSeq tail else []
+            elif this.MatchChar(']') then
+                [ s ]
+            else
+                []
+
+        member this.ReadStringList(forbid1: int, forbid2: int) : string list =
+            if not (this.MatchChar('[')) then []
+            elif this.TryMatchChar(']') then []
+            else this.ReadStringListItems(forbid1, forbid2, 0)
+
+    let private tryFastReadFact (text: string) : Fact voption =
+        if isNull text || text.Length < 100 then
+            ValueNone
+        else
+            let r = FastFactReader(text)
+
+            if not (r.MatchLit("{\"kind\":\"fact\",\"wireVersion\":1,\"id\":")) then
+                ValueNone
+            else
+                let id = r.ReadString(false, -1, -1)
+
+                if not r.Ok || not (TextRules.isFactId id) then
+                    ValueNone
+                elif not (r.MatchLit(",\"subject\":{\"hierarchy\":")) then
+                    ValueNone
+                else
+                    let hierarchy = r.ReadString(true, int '/', int '|')
+
+                    if not r.Ok || not (r.MatchLit(",\"path\":")) then
+                        ValueNone
+                    else
+                        let path = r.ReadStringList(int '>', int '|')
+
+                        if not r.Ok || not (r.MatchLit("},\"metric\":")) then
+                            ValueNone
+                        else
+                            let metric = r.ReadString(true, int '|', -1)
+
+                            if not r.Ok || not (r.MatchLit(",\"value\":{\"kind\":")) then
+                                ValueNone
+                            else
+                                let value =
+                                    if r.TryMatchLit("\"scalar\",\"value\":") then
+                                        let d = r.ReadDecimal()
+                                        r.MatchChar('}') |> ignore
+                                        Scalar d
+                                    elif r.TryMatchLit("\"interval\",\"low\":") then
+                                        let lo = r.ReadDecimal()
+                                        r.MatchLit(",\"high\":") |> ignore
+                                        let hi = r.ReadDecimal()
+                                        r.MatchChar('}') |> ignore
+
+                                        if r.Ok && DecimalText.compare lo hi > 0 then
+                                            r.Fail()
+
+                                        Interval(lo, hi)
+                                    elif r.TryMatchLit("\"series\",\"address\":") then
+                                        let addrText = r.ReadString(true, -1, -1)
+                                        r.MatchLit(",\"locator\":") |> ignore
+                                        let loc = r.ReadOptString(true)
+                                        r.MatchChar('}') |> ignore
+
+                                        if r.Ok then
+                                            match SeriesAddress.tryParse addrText with
+                                            | Some addr -> Series(addr, loc)
+                                            | None ->
+                                                r.Fail()
+                                                Scalar decZero
+                                        else
+                                            Scalar decZero
+                                    elif r.TryMatchLit("\"distribution\",\"buckets\":{") then
+                                        if r.TryMatchChar('}') then
+                                            r.Fail()
+                                            Scalar decZero
+                                        else
+                                            let mutable prevKey: string = null
+                                            let mutable map = Map.empty<string, DecimalText>
+                                            let mutable more = true
+
+                                            while r.Ok && more do
+                                                let k = r.ReadString(true, int '=', int ';')
+
+                                                if r.Ok then
+                                                    if not (isNull prevKey) && Ordinal.compare prevKey k >= 0 then
+                                                        r.Fail()
+                                                    else
+                                                        prevKey <- k
+                                                        r.MatchChar(':') |> ignore
+                                                        let d = r.ReadDecimal()
+
+                                                        if r.Ok then
+                                                            map <- Map.add k d map
+
+                                                            if r.TryMatchChar(',') then
+                                                                ()
+                                                            elif r.MatchChar('}') then
+                                                                more <- false
+
+                                            r.MatchChar('}') |> ignore
+                                            Distribution map
+                                    elif r.TryMatchLit("\"categorical\",\"value\":") then
+                                        let c = r.ReadString(true, -1, -1)
+                                        r.MatchChar('}') |> ignore
+                                        Categorical c
+                                    elif r.TryMatchLit("\"absent\",\"reason\":") then
+                                        let reason = r.ReadString(true, -1, -1)
+                                        r.MatchChar('}') |> ignore
+                                        Absent reason
+                                    else
+                                        r.Fail()
+                                        Scalar decZero
+
+                                if not r.Ok || not (r.MatchLit(",\"period\":{\"from\":")) then
+                                    ValueNone
+                                else
+                                    let pFrom = r.ReadInstant()
+                                    r.MatchLit(",\"to\":") |> ignore
+                                    let pTo = r.ReadInstant()
+
+                                    if r.Ok && pFrom > pTo then
+                                        r.Fail()
+
+                                    r.MatchLit(",\"label\":") |> ignore
+                                    let pLabel = r.ReadOptString(true)
+                                    r.MatchLit("},\"asOf\":") |> ignore
+                                    let asOf = r.ReadInstant()
+                                    r.MatchLit(",\"method\":{\"kind\":") |> ignore
+
+                                    let method =
+                                        if not r.Ok then
+                                            HumanAsserted ""
+                                        elif r.TryMatchLit("\"computed\",\"operation\":") then
+                                            let op = r.ReadString(true, int ':', -1)
+                                            r.MatchLit(",\"version\":") |> ignore
+                                            let ver = r.ReadString(true, int ':', -1)
+                                            r.MatchLit(",\"paramHash\":") |> ignore
+                                            let ph = r.ReadString(false, -1, -1)
+                                            r.MatchChar('}') |> ignore
+                                            Computed(op, ver, ph)
+                                        elif r.TryMatchLit("\"humanAsserted\",\"principal\":") then
+                                            let pr = r.ReadString(true, -1, -1)
+                                            r.MatchChar('}') |> ignore
+                                            HumanAsserted pr
+                                        elif r.TryMatchLit("\"imported\",\"certificate\":") then
+                                            let cert = r.ReadString(true, -1, -1)
+                                            r.MatchChar('}') |> ignore
+                                            Imported cert
+                                        else
+                                            r.Fail()
+                                            HumanAsserted ""
+
+                                    r.MatchLit(",\"evidence\":{\"resultRef\":") |> ignore
+                                    let resRef = r.ReadOptString(true)
+                                    r.MatchLit(",\"inputHashes\":") |> ignore
+                                    let inputHashes = r.ReadStringList(-1, -1)
+                                    r.MatchLit(",\"triggerRef\":") |> ignore
+                                    let trigRef = r.ReadOptString(true)
+                                    r.MatchLit("},\"confidence\":") |> ignore
+
+                                    let confidence =
+                                        if not r.Ok then
+                                            None
+                                        elif r.TryMatchLit("null") then
+                                            None
+                                        elif r.MatchLit("{\"value\":") then
+                                            let cv = r.ReadDecimal()
+                                            r.MatchLit(",\"basis\":") |> ignore
+                                            let cb = r.ReadOptString(true)
+                                            r.MatchChar('}') |> ignore
+                                            if r.Ok then Some { Value = cv; Basis = cb } else None
+                                        else
+                                            None
+
+                                    r.MatchLit(",\"supersedes\":") |> ignore
+                                    let supersedes = r.ReadOptString(false)
+
+                                    match supersedes with
+                                    | Some s when r.Ok && not (TextRules.isFactId s) -> r.Fail()
+                                    | _ -> ()
+
+                                    r.MatchLit(",\"disclosure\":{\"kind\":") |> ignore
+
+                                    let disclosure =
+                                        if not r.Ok then
+                                            Surfaceable
+                                        elif r.TryMatchLit("\"surfaceable\"}") then
+                                            Surfaceable
+                                        elif r.TryMatchLit("\"internal\"}") then
+                                            Internal
+                                        elif r.TryMatchLit("\"restricted\",\"policy\":") then
+                                            let pol = r.ReadString(true, -1, -1)
+                                            r.MatchChar('}') |> ignore
+                                            Restricted pol
+                                        else
+                                            r.Fail()
+                                            Surfaceable
+
+                                    r.MatchChar('}') |> ignore
+
+                                    if not r.AtEnd then
+                                        ValueNone
+                                    else
+                                        let fact = {
+                                            FactId = id
+                                            Subject = { Hierarchy = hierarchy; Path = path }
+                                            Metric = MetricRef metric
+                                            Value = value
+                                            Period = {
+                                                From = pFrom
+                                                To = pTo
+                                                Label = pLabel
+                                            }
+                                            AsOf = asOf
+                                            Method = method
+                                            Evidence = {
+                                                ResultRef = resRef
+                                                InputHashes = inputHashes
+                                                TriggerRef = trigRef
+                                            }
+                                            Confidence = confidence
+                                            Supersedes = supersedes
+                                            Disclosure = disclosure
+                                        }
+
+                                        if Fact.computeFor fact = id then
+                                            ValueSome fact
+                                        else
+                                            ValueNone
 
     let private readTextAs (expectedKind: string option) (text: string) : Result<ReadDocument, Refusal> =
         try
@@ -1223,9 +1767,9 @@ module FactWire =
             if text.Length > 0 && text[0] = '\uFEFF' then
                 refuse RefusalClass.NotCanonical "$" "a byte-order mark"
 
-            match Json.parse text with
+            match Json.parseChecked text with
             | Error why -> refuse RefusalClass.ShapeInvalid "$" ("not JSON: " + why)
-            | Ok raw -> Ok(readParsed expectedKind text raw)
+            | Ok(raw, isCanonicalFormat) -> Ok(readParsed expectedKind text isCanonicalFormat raw)
         with Refused r ->
             Error r
 
@@ -1237,11 +1781,36 @@ module FactWire =
         else
             match Json.decodeUtf8 bytes with
             | None -> Error(Refusal.make RefusalClass.NotCanonical "$" "the bytes are not UTF-8")
-            | Some text -> readTextAs expectedKind text
+            | Some text ->
+                match expectedKind with
+                | None ->
+                    match tryFastReadFact text with
+                    | ValueSome f ->
+                        Ok {
+                            Document = FactDocument f
+                            UnknownMembers = []
+                        }
+                    | ValueNone -> readTextAs None text
+                | Some k when k = Fact.IdLabel ->
+                    match tryFastReadFact text with
+                    | ValueSome f ->
+                        Ok {
+                            Document = FactDocument f
+                            UnknownMembers = []
+                        }
+                    | ValueNone -> readTextAs expectedKind text
+                | _ -> readTextAs expectedKind text
 
     /// Reads a document's text, applying every rule and law a reader applies, or refuses it for one
     /// named class.
-    let readText (text: string) : Result<ReadDocument, Refusal> = readTextAs None text
+    let readText (text: string) : Result<ReadDocument, Refusal> =
+        match tryFastReadFact text with
+        | ValueSome f ->
+            Ok {
+                Document = FactDocument f
+                UnknownMembers = []
+            }
+        | ValueNone -> readTextAs None text
 
     /// Reads a document's bytes (UTF-8, no byte-order mark), or refuses it.
     let read (bytes: byte[]) : Result<ReadDocument, Refusal> = readBytesAs None bytes
@@ -1279,18 +1848,25 @@ module FactWire =
     /// Reads one observed fact document from text. Any other document kind (including
     /// `"modelled-fact"`) is refused with `RefusalClass.KindUnknown` (§11.6).
     let readFactText (text: string) : Result<Fact, Refusal> =
-        match readTextAs (Some Fact.IdLabel) text with
-        | Ok { Document = FactDocument f } -> Ok f
-        | Ok _ -> Error(Refusal.make RefusalClass.KindUnknown "$.kind" "expected 'fact'")
-        | Error r -> Error r
+        match tryFastReadFact text with
+        | ValueSome f -> Ok f
+        | ValueNone ->
+            match readTextAs (Some Fact.IdLabel) text with
+            | Ok { Document = FactDocument f } -> Ok f
+            | Ok _ -> Error(Refusal.make RefusalClass.KindUnknown "$.kind" "expected 'fact'")
+            | Error r -> Error r
 
     /// Reads one observed fact document from UTF-8 bytes (no byte-order mark). Any other document
     /// kind (including `"modelled-fact"`) is refused with `RefusalClass.KindUnknown` (§11.6).
     let readFact (bytes: byte[]) : Result<Fact, Refusal> =
-        match readBytesAs (Some Fact.IdLabel) bytes with
-        | Ok { Document = FactDocument f } -> Ok f
-        | Ok _ -> Error(Refusal.make RefusalClass.KindUnknown "$.kind" "expected 'fact'")
-        | Error r -> Error r
+        if isNull bytes then
+            Error(Refusal.make RefusalClass.ShapeInvalid "$" "expected bytes")
+        elif bytes.Length >= 3 && bytes[0] = 0xEFuy && bytes[1] = 0xBBuy && bytes[2] = 0xBFuy then
+            Error(Refusal.make RefusalClass.NotCanonical "$" "a byte-order mark")
+        else
+            match Json.decodeUtf8 bytes with
+            | None -> Error(Refusal.make RefusalClass.NotCanonical "$" "the bytes are not UTF-8")
+            | Some text -> readFactText text
 
     /// The canonical text of one fact, checked.
     let writeFact (f: Fact) : Result<string, Refusal> = write (FactDocument f)

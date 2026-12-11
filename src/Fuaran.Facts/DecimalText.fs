@@ -25,7 +25,8 @@ type DecimalText =
 [<RequireQualifiedAccess>]
 module DecimalText =
 
-    let private maxCoefficient = 79228162514264337593543950335I
+    [<Literal>]
+    let private MaxCoefficientDigits = "79228162514264337593543950335"
 
     /// 10^n for n >= 0, by repeated multiplication: the same answer on every host.
     let internal pow10 (n: int) : bigint =
@@ -56,9 +57,12 @@ module DecimalText =
 
         (if negative then -c else c), fraction.Length
 
-    let private grammar (text: string) : bool =
+    /// Validates `text` against §3.3 without allocating:
+    /// 0 = valid, 1 = bad grammar, 2 = scale > 28, 3 = |coefficient| > 2^96 - 1, 4 = negative zero.
+    let private validate (text: string) : int =
         let n = text.Length
-        let mutable i = if n > 0 && text[0] = '-' then 1 else 0
+        let negative = n > 0 && text[0] = '-'
+        let mutable i = if negative then 1 else 0
         let wholeStart = i
 
         while i < n && TextRules.isDigit text[i] do
@@ -66,44 +70,104 @@ module DecimalText =
 
         let wholeLen = i - wholeStart
 
-        let wholeOk = wholeLen > 0 && (wholeLen = 1 || text[wholeStart] <> '0')
-
-        if not wholeOk then
-            false
-        elif i = n then
-            true
-        elif text[i] <> '.' then
-            false
+        if wholeLen = 0 || (wholeLen > 1 && text[wholeStart] = '0') then
+            1
         else
-            let fracStart = i + 1
-            let mutable j = fracStart
+            let mutable scale = 0
+            let mutable fracStart = n
+            let mutable grammarOk = true
 
-            while j < n && TextRules.isDigit text[j] do
-                j <- j + 1
+            if i < n then
+                if text[i] <> '.' then
+                    grammarOk <- false
+                else
+                    fracStart <- i + 1
+                    let mutable j = fracStart
 
-            j = n && j > fracStart
+                    while j < n && TextRules.isDigit text[j] do
+                        j <- j + 1
+
+                    if j <> n || j = fracStart then
+                        grammarOk <- false
+                    else
+                        scale <- j - fracStart
+
+            if not grammarOk then
+                1
+            elif scale > 28 then
+                2
+            else
+                let mutable sigCount = 0
+                let mutable cmp = 0
+                let mutable k = wholeStart
+
+                while k < i do
+                    let c = text[k]
+
+                    if sigCount > 0 || c <> '0' then
+                        if sigCount < 29 && cmp = 0 then
+                            let mc = MaxCoefficientDigits[sigCount]
+
+                            if c < mc then
+                                cmp <- -1
+                            elif c > mc then
+                                cmp <- 1
+
+                        sigCount <- sigCount + 1
+
+                    k <- k + 1
+
+                if scale > 0 then
+                    k <- fracStart
+
+                    while k < n do
+                        let c = text[k]
+
+                        if sigCount > 0 || c <> '0' then
+                            if sigCount < 29 && cmp = 0 then
+                                let mc = MaxCoefficientDigits[sigCount]
+
+                                if c < mc then
+                                    cmp <- -1
+                                elif c > mc then
+                                    cmp <- 1
+
+                            sigCount <- sigCount + 1
+
+                        k <- k + 1
+
+                if sigCount > 29 || (sigCount = 29 && cmp > 0) then 3
+                elif negative && sigCount = 0 then 4
+                else 0
+
+    /// Fast internal parse without `Result` wrapper allocation.
+    let internal tryParseFast (text: string) : DecimalText voption =
+        if not (isNull text) && validate text = 0 then
+            ValueSome(DecimalText text)
+        else
+            ValueNone
 
     /// Reads `text` as decimal text, or refuses it (`decimal-invalid`) naming why. `at` names where
     /// the text came from.
     let tryParseAt (at: string) (text: string) : Result<DecimalText, Refusal> =
-        let refuse why =
-            Error(Refusal.make RefusalClass.DecimalInvalid at (sprintf "'%s' %s" text why))
-
         if isNull text then
             Error(Refusal.make RefusalClass.ShapeInvalid at "a decimal is a string")
-        elif not (grammar text) then
-            refuse "is not decimal text"
         else
-            let coefficient, scale = split text
-
-            if scale > 28 then
-                refuse "has more than 28 digits after the point"
-            elif abs coefficient > maxCoefficient then
-                refuse "is beyond the 96-bit coefficient"
-            elif text.StartsWith "-" && coefficient = 0I then
-                refuse "is a negative zero"
-            else
-                Ok(DecimalText text)
+            match validate text with
+            | 0 -> Ok(DecimalText text)
+            | 1 -> Error(Refusal.make RefusalClass.DecimalInvalid at (sprintf "'%s' is not decimal text" text))
+            | 2 ->
+                Error(
+                    Refusal.make
+                        RefusalClass.DecimalInvalid
+                        at
+                        (sprintf "'%s' has more than 28 digits after the point" text)
+                )
+            | 3 ->
+                Error(
+                    Refusal.make RefusalClass.DecimalInvalid at (sprintf "'%s' is beyond the 96-bit coefficient" text)
+                )
+            | _ -> Error(Refusal.make RefusalClass.DecimalInvalid at (sprintf "'%s' is a negative zero" text))
 
     /// Reads `text` as decimal text, or refuses it.
     let tryParse (text: string) : Result<DecimalText, Refusal> = tryParseAt "decimal" text
@@ -119,15 +183,71 @@ module DecimalText =
 
     /// Numeric comparison: negative, zero or positive. `1.5` and `1.50` compare equal.
     let compare (a: DecimalText) (b: DecimalText) : int =
-        let ca, sa = split a.Text
-        let cb, sb = split b.Text
-        let s = max sa sb
-        let x = ca * pow10 (s - sa)
-        let y = cb * pow10 (s - sb)
+        let ta = a.Text
+        let tb = b.Text
+        let negA = ta[0] = '-'
+        let negB = tb[0] = '-'
 
-        if x < y then -1
-        elif x > y then 1
-        else 0
+        if negA <> negB then
+            if negA then -1 else 1
+        else
+            let startA = if negA then 1 else 0
+            let startB = if negB then 1 else 0
+            let lenA = ta.Length
+            let lenB = tb.Length
+
+            let mutable dotA = startA
+
+            while dotA < lenA && ta[dotA] <> '.' do
+                dotA <- dotA + 1
+
+            let mutable dotB = startB
+
+            while dotB < lenB && tb[dotB] <> '.' do
+                dotB <- dotB + 1
+
+            let wholeLenA = dotA - startA
+            let wholeLenB = dotB - startB
+
+            let mutable mag =
+                if wholeLenA < wholeLenB then -1
+                elif wholeLenA > wholeLenB then 1
+                else 0
+
+            if mag = 0 then
+                let mutable k = 0
+
+                while mag = 0 && k < wholeLenA do
+                    let ca = ta[startA + k]
+                    let cb = tb[startB + k]
+
+                    if ca < cb then
+                        mag <- -1
+                    elif ca > cb then
+                        mag <- 1
+
+                    k <- k + 1
+
+            if mag = 0 then
+                let fracStartA = dotA + 1
+                let fracStartB = dotB + 1
+                let fracLenA = if dotA < lenA then lenA - fracStartA else 0
+                let fracLenB = if dotB < lenB then lenB - fracStartB else 0
+                let maxFrac = if fracLenA > fracLenB then fracLenA else fracLenB
+                let mutable k = 0
+
+                while mag = 0 && k < maxFrac do
+                    let ca = if k < fracLenA then ta[fracStartA + k] else '0'
+                    let cb = if k < fracLenB then tb[fracStartB + k] else '0'
+
+                    if ca < cb then
+                        mag <- -1
+                    elif ca > cb then
+                        mag <- 1
+
+                    k <- k + 1
+
+            if negA then -mag else mag
 
     /// Whether the value is below zero.
     let isNegative (d: DecimalText) : bool = d.Text.StartsWith "-"

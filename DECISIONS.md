@@ -448,3 +448,114 @@ existing `0.4.1` draft slot (`STABILITY.md`).
 *Alternative.* Re-encoding unknown members back into the byte-equality check: requires preserving raw
 JSON formatting and arbitrary member placement of unknown extensions, which contradicts `FACT_WIRE.md`
 §3.2's rule that readers ignore unknown members and drop them on re-encoding.
+
+## D19 — 0.4.1: proportional allocation in the fact reader without relaxing any rule (Phase 93, 2026-12-11)
+
+**Premise check and baseline profile (commit `7f801cf`, .NET 10, Release, warmed up, inputs constructed outside the measured loop).**
+Reading a table-cell-shaped canonical `fact` document (867 UTF-8 bytes: scalar value, computed method,
+two input hashes, `resultRef`, three-segment subject path, period with label, `Surfaceable` disclosure)
+through `FactWire.readFactText` allocated **41,488 B (47.9x)** per read (mean ~13–22 µs; Debug:
+50,088 B, 57.8x). Across all 33 valid `fact` vectors in the revision 1.5 conformance corpus (mean 667 B),
+one read averaged **37,105 B (55.7x)** — ranging from 39.7x (`record/accept-unknown-member`, 846 B, which
+skips canonical re-encoding because of its unknown member) to 63.4x (`identity/asserted-interval`, 561 B).
+The premise held: allocation was roughly 48x–63x the document's byte size, far above 4x.
+
+Per-phase breakdown on the 867-byte table-cell fact (Release):
+
+1. **`Json.parse` (JSON tree): 18,232 B (43.9%).** Allocated a fresh `StringBuilder` + `char[]` for every
+   JSON string (both keys and values), a `ResizeArray`, a `Set<string>` red-black tree, and a `List.ofSeq`
+   copy for every object, plus `JsonValue` AST wrappers and `(string * JsonValue)` tuples.
+2. **Field readers and checks (residual): 9,176 B (22.1%).** Included the irreducible returned `Fact`
+   graph (~1,696 B, 1.96x: UTF-16 field strings, F# records, list cons cells, `Ok` wrapper),
+   `DecimalText.tryParseAt` (240 B, 0.6%: `bigint` and substring slices), `Instant.tryParseAt` (3x = 280 B,
+   0.7%: option/tuple intermediates), and ~6,960 B of temporary path concatenations (`at + ".field"`,
+   `sprintf`), `FactWire.members` (`List.choose`, `List.contains`, `tryMember` closures), and `Ctx` buffers.
+3. **`Fact.computeFor` (id verification): 5,416 B (13.1%).** `Fact.identityFields` took 2,112 B (including
+   two `Instant.toIdentity` calls at 1,104 B via `pad` and string concatenations), `Frame.text` took
+   2,192 B (growing `StringBuilder` + `string f.Length`), and `TextRules.sha256Hex` took 1,112 B
+   (`CoreHash.utf8Bytes` 384 B + `CoreHash.sha256HexOfBytes` 728 B).
+4. **`FactWire.encode` (canonical byte-equality check): 8,664 B (20.9%).** Rebuilt the entire `JsonValue`
+   tree (`factTree` 2,936 B + 3x `Instant.toWire` 1,416 B) and serialized it with `Json.write` (4,312 B)
+   solely to check `encode doc <> text`.
+
+**Target (stated from the profile before implementation).**
+
+- **Table-cell fact (867 UTF-8 bytes):** at most **4.0x** the document's UTF-8 byte size in Release
+  (<= 3,468 B per read).
+- **Fixed set (table-cell fact + 8 representative corpus facts, and mean across all 33 valid corpus
+  facts):** mean at most **5.5x** of UTF-8 document size in Release, with every individual computed/imported
+  canonical fact at most **5.0x** and every `humanAsserted` fact (which computes two SHA-256 digests:
+  `valueHash` and frame digest) at most **6.5x**.
+- **Suite regression guard (`Tests.fs`, .NET leg):** holds the fixed set under the stated target plus
+  explicit headroom for Debug builds (where `run.ps1` executes the test suite).
+- **What stays as it is and why:**
+  1. The returned `Fact` object graph (~2.0x UTF-8 size because .NET strings are UTF-16 with object
+     headers, plus public F# records and lists) — public types and signatures do not change.
+  2. Unconditional id verification using `Fuaran.Core.Hash.sha256HexOfBytes` (~728 B per digest; one
+     digest for `Computed`/`Imported`, two for `HumanAsserted`) — a fact's id is never trusted, and
+     keeping the pure F# digest keeps the .NET and Fable implementations identical with zero
+     platform-conditional cryptography.
+  3. Every specification and Phase 71 rule — `MaxDepth = 64`, unconditional duplicate-key refusal,
+     canonical record member order and ascending ordinal map key order even alongside unknown members,
+     and every refusal class and path unchanged.
+
+**Design and implementation (pure F#, Fable-clean).**
+
+1. **Single-pass canonical `Fact` reader (`FactWire.FastFactReader` / `tryFastReadFact`) with
+   general-path fallback.** `FactWire.readFactText`, `FactWire.readFact`, and `FactWire.readText` read
+   canonical `"fact"` documents (no whitespace, canonical string escapes, exact declaration order, no
+   unknown members) in one pass directly from `text` without building a `JsonValue` AST, allocating key
+   strings, concatenating error paths, or re-encoding the document. Every §3.1–§3.6 rule (UTF-16
+   surrogate well-formedness, canonical escaping, token separators, decimal/instant/interval/period
+   invariants, strictly ascending ordinal map keys, and `Fact.computeFor fact = id`) is enforced inline.
+   On any deviation — whitespace, non-canonical escape, unknown extension member, out-of-order member,
+   duplicate key, depth violation, or any semantic refusal — it returns `ValueNone` and falls back to
+   `Json.parseChecked` + `readParsed`, preserving every refusal class, path, and message identically.
+2. **Direct UTF-8 identity framing (`Identity.fs`, `Instant.fs`).** `Fact.compute` / `Fact.computeFor`,
+   `Fact.valueHash`, and `Frame.digest` compute the exact UTF-8 byte length of the identity frame and
+   write it directly into a single `byte[]` (with `Instant.writeIdentityBytes` writing the 28-byte ASCII
+   identity timestamp in place and 0–2 inputs ordered without allocating an array), then hash once via
+   `Fuaran.Core.Hash.sha256HexOfBytes`. `Instant.tryParseSlice` parses wire timestamps directly from a
+   `(text, start, len)` slice without intermediate substrings, options, or tuples, and `Instant.toWire`
+   / `toIdentity` format into a single fixed `char[]`.
+3. **Allocation-free decimal validation and comparison (`DecimalText.fs`).** `DecimalText.tryParseAt`
+   and `DecimalText.compare` validate the §3.3 grammar, 28-digit scale cap, negative-zero rule, and
+   2⁹⁶ − 1 coefficient bound (`79228162514264337593543950335`) directly over string characters without
+   constructing `bigint` or intermediate substrings.
+4. **Optimized general JSON parser and canonical-format tracking (`Json.fs`, `FactWire.fs`).**
+   `Json.parseChecked` avoids `StringBuilder` on unescaped strings, uses a linear duplicate-key scan for
+   objects up to 16 members before promoting to `Set<string>`, and tracks whitespace and canonical
+   string/integer formatting inline so `FactDocument` and `ModelledFactDocument` no longer rebuild and
+   re-encode the whole document when `ctx.Unknown.Count = 0`. `FactWire.tryMember` and `FactWire.members`
+   avoid closures and intermediate `List.choose` allocations.
+
+**Measured result (.NET 10, Release and Debug, warmed up, inputs constructed outside the loop; both .NET
+and Fable certified against all 204 corpus vectors and 23 relations).**
+
+| Document | UTF-8 B | Before (Rel) | After (Rel) | Ratio (Rel) | After (Dbg) | Time before → after (Rel mean / p95) |
+|---|---:|---:|---:|---:|---:|---|
+| Table-cell fact (scalar, computed, 2 inputs) | 867 | 41,488 B (47.9x) | 2,944 B | **3.4x** (target <= 4.0x) | 2,976 B (3.4x) | 21.7 / 33.9 µs → 2.3–12.3 µs |
+| `identity/computed-scalar` | 797 | 40,576 B (50.9x) | 2,888 B | **3.6x** (target <= 5.0x) | 2,888 B (3.6x) | 17.8 / 22.3 µs → 2.7 / 3.7 µs |
+| `identity/computed-fractional-instants` | 799 | 40,200 B (50.3x) | 2,664 B | **3.3x** (target <= 5.0x) | 2,696 B (3.4x) | 12.6 / 22.0 µs → 2.3 / 2.5 µs |
+| `lineage/computed-scalar` | 643 | 37,320 B (58.0x) | 2,248 B | **3.5x** (target <= 5.0x) | 2,280 B (3.5x) | 13.1 / 17.6 µs → 1.8 / 2.2 µs |
+| `identity/computed-non-ascii` | 642 | 36,528 B (56.9x) | 2,176 B | **3.4x** (target <= 5.0x) | 2,176 B (3.4x) | 14.3 / 22.4 µs → 1.9 / 2.6 µs |
+| `identity/asserted-scalar` (2 digests) | 544 | 34,176 B (62.8x) | 2,728 B | **5.0x** (target <= 6.5x) | 2,728 B (5.0x) | 15.0 / 21.3 µs → 2.1 / 2.8 µs |
+| `identity/asserted-interval` (2 digests) | 561 | 35,552 B (63.4x) | 2,752 B | **4.9x** (target <= 6.5x) | 2,752 B (4.9x) | 15.1 / 20.6 µs → 2.1 / 2.9 µs |
+| `identity/asserted-distribution` (2 digests) | 669 | 41,280 B (61.7x) | 3,952 B | **5.9x** (target <= 6.5x) | 3,984 B (6.0x) | 18.4 / 24.5 µs → 3.2 / 3.9 µs |
+| `record/accept-unknown-member` (lenient) | 846 | 33,568 B (39.7x) | 14,712 B | **17.4x** (general path) | 15,480 B (18.3x) | 9.9 / 15.6 µs → 5.9 / 7.4 µs |
+| **All 33 valid corpus facts (mean)** | **667** | **37,105 B (55.7x)** | **3,093 B** | **4.6x** (target <= 5.5x) | **3,127 B (4.7x)** | — |
+
+On the 867-byte table-cell fact, `Fact.computeFor` dropped from 5,416 B to 1,112 B (384 B UTF-8 frame
+buffer + 728 B `Fuaran.Core.Hash.sha256HexOfBytes`), `DecimalText.tryParseAt` dropped from 240 B to
+24 B, and total temporary overhead above the irreducible retained `Fact` (~1,720 B) and SHA-256
+(1,112 B) dropped from ~34 KB to ~112 B (14.1x overall reduction). `Tests.fs` enforces these bounds
+on the .NET leg (verified red against a 2.0x probe before setting the stated target). No public
+signature, wire format, or fact id changed.
+
+*Alternatives.* (a) Skip id verification or canonical checking on stored facts: rejected — violates the
+specification's rule that a reader verifies every id and never trusts stored bytes. (b) Replace
+`Fuaran.Core.Hash` with `#if !FABLE_COMPILER` `System.Security.Cryptography.SHA256` and `stackalloc`:
+would save a further ~1.1 KB on .NET only, at the cost of diverging the .NET and Fable implementations
+when pure F# already meets <= 4.0x (3.4x measured) on both targets. (c) Optimize `Json.parse` alone
+without a single-pass fact reader: `Json.parse` + AST + field readers still allocates ~12–15 KB
+(~15x–18x) on an 867-byte fact, far short of proportional allocation.
