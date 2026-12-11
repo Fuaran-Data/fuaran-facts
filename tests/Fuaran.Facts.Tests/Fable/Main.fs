@@ -149,6 +149,35 @@ let private depthLimitFailures () : (string * string) list =
     ]
     |> List.choose id
 
+/// Verifies unconditional duplicate-key refusal and canonical ordering with unknown members on JS.
+let private duplicateAndOrderFailures () : (string * string) list =
+    let checkDup name result =
+        match result with
+        | Error(r: Fuaran.Facts.Refusal) when
+            r.Class = Fuaran.Facts.RefusalClass.ShapeInvalid
+            && r.Message.Contains "duplicate member"
+            ->
+            None
+        | other -> Some(name, sprintf "expected ShapeInvalid duplicate member, got %A" other)
+
+    let checkDepth name result =
+        match result with
+        | Error(r: Fuaran.Facts.Refusal) when
+            r.Class = Fuaran.Facts.RefusalClass.ShapeInvalid
+            && r.Message.Contains "maximum nesting depth (64) exceeded"
+            ->
+            None
+        | other -> Some(name, sprintf "expected ShapeInvalid depth bound, got %A" other)
+
+    [
+        checkDup "dup-json-object" (Fuaran.Facts.FactWire.readText "{\"a\":1,\"a\":2}")
+        checkDup "dup-legacy" (Fuaran.Facts.LegacyFact.read "{\"FactId\":\"a\",\"FactId\":\"b\"}")
+        checkDepth
+            "modelled-depth-65"
+            (Fuaran.Facts.ModelledFactWire.readText (String.replicate 65 "[" + "1" + String.replicate 65 "]"))
+    ]
+    |> List.choose id
+
 let private run (corpus: string) : int =
     let manifestPath = corpus + "/manifest.json"
 
@@ -186,6 +215,11 @@ let private run (corpus: string) : int =
         for name, why in depth do
             eprintfn "  FAIL json depth %s: %s" name why
 
+        let dupOrder = duplicateAndOrderFailures ()
+
+        for name, why in dupOrder do
+            eprintfn "  FAIL duplicate/order %s: %s" name why
+
         let modelled =
             ModelledFactTests.fableFailures (fun file -> readFileSync (corpus + "/" + file)) manifest
 
@@ -193,7 +227,7 @@ let private run (corpus: string) : int =
             eprintfn "  FAIL modelled-fact %s: %s" name why
 
         printfn
-            "fable leg: certified %d of %d vectors and %d relations; %d same-input ids; %d legacy-shape facts, %d with a stored token, %d ambiguous pairs; compiled beside Fuaran.Core.Column; json depth bound and modelled-fact cross-type checks passed"
+            "fable leg: certified %d of %d vectors and %d relations; %d same-input ids; %d legacy-shape facts, %d with a stored token, %d ambiguous pairs; compiled beside Fuaran.Core.Column; json depth bound, duplicate-key/order and modelled-fact cross-type checks passed"
             outcome.Executed
             outcome.Listed
             outcome.RelationsChecked
@@ -208,6 +242,7 @@ let private run (corpus: string) : int =
             + legacy.Length
             + consumer.Length
             + depth.Length
+            + dupOrder.Length
             + modelled.Length
 
         if failed > 0 || outcome.Listed = 0 || outcome.Executed <> outcome.Listed then

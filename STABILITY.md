@@ -21,6 +21,12 @@ wire version is a breaking change here.
 
 Draft slot opened ahead of `v0.4.0` for unconditional duplicate-key and canonical ordering enforcement (Phase 71) and proportional-allocation fact reading (Phase 93). Untagged and pinned by no public consumer; entries grow here as each phase lands.
 
+**Hardening / conformance (Phase 71 — Fact wire specification version 1, revision 1.5; `DECISIONS.md` D18):**
+
+- **Unconditional duplicate-key refusal (`Json.fs`):** `Json.parse` refuses duplicate member names in any JSON object at any nesting depth (records, maps, unknown extension objects, and `LegacyFact.read`) with `RefusalClass.ShapeInvalid`, closing the bypass when an unknown extension member is present.
+- **Canonical ordering independent of unknown extension members (`FactWire.fs`):** declared record member order (`FACT_WIRE.md` §3.1 rule 3) and ascending UTF-16 ordinal map-key order on `Distribution.buckets` and `ModelUncertainty.distributionSummary` (§3.1 rule 4) are enforced unconditionally (`RefusalClass.NotCanonical`), even when a document carries unknown extension members (§3.2).
+- **Normative nesting depth bound:** `Json.MaxDepth = 64` (introduced defensively in `0.4.0`) is now certified against revision 1.5's conformance corpus (`204` vectors and `23` relations on .NET and Fable). No public type, signature, or valid document reading changes.
+
 ## 0.4.0 — released 2026-12-07 as `v0.4.0`
 
 **A breaking release.** Adds the `ModelledFact` document kind (Fact wire specification version 1, revision 1.4, §11)

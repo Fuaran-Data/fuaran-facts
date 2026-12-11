@@ -221,6 +221,7 @@ module internal Json =
                 pos <- pos + 1
                 skipWs ()
                 let members = ResizeArray<string * JsonValue>()
+                let mutable seen = Set.empty<string>
 
                 if pos < n && text[pos] = '}' then
                     pos <- pos + 1
@@ -230,6 +231,11 @@ module internal Json =
                     while not fin do
                         skipWs ()
                         let k = parseString ()
+
+                        if Set.contains k seen then
+                            fail (sprintf "duplicate member '%s'" k)
+
+                        seen <- Set.add k seen
                         skipWs ()
                         expect ':'
                         let v = value nextDepth

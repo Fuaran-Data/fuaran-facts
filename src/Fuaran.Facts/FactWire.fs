@@ -75,26 +75,32 @@ module FactWire =
 
     type private Ctx(storedTokens: bool) =
         member val Unknown = ResizeArray<string>()
+        member val NonCanonical: (string * string) option = None with get, set
 
         /// Whether the token rules of §3.5 are waived: true only for a fact read from data at rest by
         /// `LegacyFact` (§3.5, the legacy reader's tolerance), never for a document.
         member _.StoredTokens = storedTokens
+
+        member this.NoteNonCanonical(at: string, msg: string) =
+            if this.NonCanonical.IsNone then
+                this.NonCanonical <- Some(at, msg)
 
     let private obj (v: JsonValue) (at: string) : (string * JsonValue) list =
         match v with
         | JObject members -> members
         | _ -> refuse RefusalClass.ShapeInvalid at "expected an object"
 
-    /// The member's value; the last one when a name repeats, as a JSON reader takes it.
+    /// The member's value (`Json.parse` refuses duplicate keys unconditionally).
     let private tryMember (members: (string * JsonValue) list) (name: string) : JsonValue option =
-        members |> List.tryFindBack (fun (k, _) -> k = name) |> Option.map snd
+        members |> List.tryFind (fun (k, _) -> k = name) |> Option.map snd
 
     let private get (members: (string * JsonValue) list) (name: string) : JsonValue =
         match tryMember members name with
         | Some v -> v
         | None -> JNull
 
-    /// Takes the declared members of a record, noting any member it does not declare.
+    /// Takes the declared members of a record, noting any member it does not declare and verifying
+    /// declared member order independently of unknown extension members (§3.1 rule 3, §3.2).
     let private members (ctx: Ctx) (v: JsonValue) (at: string) (names: string list) =
         let m = obj v at
 
@@ -106,7 +112,27 @@ module FactWire =
             if (tryMember m name).IsNone then
                 refuse RefusalClass.ShapeInvalid at (sprintf "member '%s' is missing" name)
 
+        let knownInDoc =
+            m |> List.choose (fun (k, _) -> if List.contains k names then Some k else None)
+
+        if knownInDoc <> names then
+            ctx.NoteNonCanonical(at, "declared members are not in declaration order")
+
         m
+
+    /// Verifies that a map's keys appear in strictly ascending UTF-16 ordinal order (§3.1 rule 4,
+    /// §3.2), independently of unknown extension members.
+    let private checkMapOrder (ctx: Ctx) (at: string) (entries: (string * JsonValue) list) =
+        let rec go prev rest =
+            match rest with
+            | [] -> ()
+            | (k, _) :: tail ->
+                match prev with
+                | Some p when Ordinal.compare p k >= 0 ->
+                    ctx.NoteNonCanonical(at, sprintf "map keys '%s' then '%s' are not in ascending ordinal order" p k)
+                | _ -> go (Some k) tail
+
+        go None entries
 
     let private str (v: JsonValue) (at: string) (nonEmpty: bool) : string =
         match v with
@@ -243,6 +269,8 @@ module FactWire =
 
             if List.isEmpty buckets then
                 refuse RefusalClass.ShapeInvalid (at + ".buckets") "a distribution has at least one bucket"
+
+            checkMapOrder ctx (at + ".buckets") buckets
 
             buckets
             |> List.map (fun (k, x) ->
@@ -504,6 +532,8 @@ module FactWire =
 
                     if List.isEmpty entries then
                         refuse RefusalClass.ShapeInvalid (at + ".distributionSummary") "must have at least one entry"
+
+                    checkMapOrder ctx (at + ".distributionSummary") entries
 
                     entries
                     |> List.map (fun (k, jv) ->
@@ -1172,6 +1202,10 @@ module FactWire =
                     Forecast = forecast
                     Fresh = fresh
                 }
+
+        match ctx.NonCanonical with
+        | Some(at, msg) -> refuse RefusalClass.NotCanonical at msg
+        | None -> ()
 
         if ctx.Unknown.Count = 0 && encode doc <> text then
             refuse RefusalClass.NotCanonical "$" "the bytes are not the canonical encoding of the document they read as"

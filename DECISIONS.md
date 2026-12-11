@@ -413,3 +413,38 @@ duplicate codec logic between observed and modelled facts.
 splits top-level document dispatch in two and breaks whole-corpus certification through `FactWire.read`. (c) Reuse
 `Fact` with a `MethodRef` case for models: collapses the compile-time and wire-level separation between observed data
 and model outputs.
+
+## D18 — 0.4.1: unconditional duplicate-key refusal and canonical ordering alongside unknown extension members (Phase 71, 2026-12-11)
+
+The Fact wire specification revision 1.5 (Phase 71, `DECISIONS.md` D6 in `Fuaran-Fact-Specification`)
+closes the bypass where appending any unknown extension member (`"_ext":1`) skipped the whole-document
+re-encoding check and thereby silently disabled duplicate-key refusal, record member ordering, and map
+key ordering, and makes `Json.MaxDepth = 64` (landed defensively in Phase 58 / `0.4.0`) normative.
+**Premises checked at take:** `Json.MaxDepth = 64` and its .NET and Fable tests were already present
+from Phase 58/60 (sharpened); `Json.parse` still accepted duplicate keys and `FactWire.tryMember` used
+`List.tryFindBack`, while `FactWire.members`, `Distribution.buckets`, and
+`ModelUncertainty.distributionSummary` relied solely on `ctx.Unknown.Count = 0 && encode doc <> text`
+for ordering (held).
+
+**(1) Unconditional duplicate-key refusal in `Json.parse` (`RefusalClass.ShapeInvalid`).** `Json.parse`
+tracks seen keys per JSON object with a pure F# `Set<string>` (Fable-portable and immune to JavaScript
+prototype-chain names) and fails immediately on any repeated member name at any nesting depth — top-level
+records, nested records, maps, unknown extension objects, and `LegacyFact.read` alike. `FactWire.tryMember`
+simplifies from `List.tryFindBack` to `List.tryFind`. `RefusalClass` stays closed at 22 codes.
+
+**(2) Record known-member order and map-key order enforced independently of `ctx.Unknown.Count`
+(`RefusalClass.NotCanonical`).** `FactWire.members` verifies that the declared members appear in
+declaration order (unknown members may be appended or interleaved without disturbing declared order),
+and `checkMapOrder` verifies strictly ascending UTF-16 ordinal key order (`Ordinal.compare`) on
+`Distribution.buckets` and `ModelUncertainty.distributionSummary`. Violations are recorded on `Ctx` and
+refused as `RefusalClass.NotCanonical` at the end of `readParsed`, preserving `FACT_WIRE.md` §3.6's
+check-ordering rule (member shape, token, decimal, instant, interval, and id checks run first, identical
+to documents without unknown members).
+
+**(3) Certified against revision 1.5 (204 vectors, 23 relations) on .NET and Fable.** No public type or
+signature changes; every document valid under `0.4.0` remains valid and hashes identically, riding the
+existing `0.4.1` draft slot (`STABILITY.md`).
+
+*Alternative.* Re-encoding unknown members back into the byte-equality check: requires preserving raw
+JSON formatting and arbitrary member placement of unknown extensions, which contradicts `FACT_WIRE.md`
+§3.2's rule that readers ignore unknown members and drop them on re-encoding.

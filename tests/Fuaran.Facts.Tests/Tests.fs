@@ -1016,6 +1016,184 @@ let codecTests =
             refusedFor RefusalClass.TokenInvalid (FactWire.writeFact eqOnly)
             refusedFor RefusalClass.TokenInvalid (FactWire.writeFact semiOnly)
         }
+
+        test "duplicate JSON keys are refused unconditionally even with an unknown extension member" {
+            let f =
+                factOf widget "revenue" q2 rollup (Scalar(d "412000.00")) computedScalarInputs "2026-07-02T06:00:00Z"
+
+            let wire = ok (FactWire.writeFact f)
+
+            let withExt (s: string) =
+                s.Substring(0, s.Length - 1) + ",\"_ext\":1}"
+
+            let dupTop =
+                wire.Replace("\"metric\":\"revenue\"", "\"metric\":\"revenue\",\"metric\":\"revenue\"")
+
+            refusedFor RefusalClass.ShapeInvalid (FactWire.readText dupTop)
+            refusedFor RefusalClass.ShapeInvalid (FactWire.readText (withExt dupTop))
+            refusedFor RefusalClass.ShapeInvalid (FactWire.readFactText (withExt dupTop))
+
+            let dupInExt = wire.Substring(0, wire.Length - 1) + ",\"_ext\":{\"a\":1,\"a\":2}}"
+            refusedFor RefusalClass.ShapeInvalid (FactWire.readText dupInExt)
+
+            let dist =
+                factOf
+                    widget
+                    "revenue"
+                    q2
+                    (HumanAsserted "analyst-a")
+                    (Distribution(Map.ofList [ "p10", d "1.10"; "p90", d "3" ]))
+                    []
+                    "2026-07-02T06:00:00Z"
+
+            let distWire = ok (FactWire.writeFact dist)
+
+            let dupBucketWithExt =
+                (distWire.Replace("\"p10\":\"1.10\"", "\"p10\":\"1.10\",\"p10\":\"2.00\""))
+                |> withExt
+
+            refusedFor RefusalClass.ShapeInvalid (FactWire.readText dupBucketWithExt)
+
+            let legacyDup = "{\"FactId\":\"abc\",\"FactId\":\"def\"}"
+            refusedFor RefusalClass.ShapeInvalid (LegacyFact.read legacyDup)
+        }
+
+        test "known-member order and map-key order are enforced independently of unknown extension members" {
+            let f =
+                factOf widget "revenue" q2 rollup (Scalar(d "412000.00")) computedScalarInputs "2026-07-02T06:00:00Z"
+
+            let wire = ok (FactWire.writeFact f)
+
+            let withExt (s: string) =
+                s.Substring(0, s.Length - 1) + ",\"_ext\":1}"
+
+            // Valid unknown member appended or interleaved while known members keep declaration order.
+            let validAppended = withExt wire
+            Expect.equal (ok (FactWire.readFactText validAppended)) f "appended unknown member reads cleanly"
+
+            let validInterleaved =
+                wire.Replace("\"kind\":\"fact\",\"wireVersion\":1", "\"kind\":\"fact\",\"_ext\":1,\"wireVersion\":1")
+
+            Expect.equal (ok (FactWire.readFactText validInterleaved)) f "interleaved unknown member reads cleanly"
+
+            // Out-of-order top-level known members alongside _ext.
+            let badTopOrder =
+                wire.Replace("\"kind\":\"fact\",\"wireVersion\":1", "\"wireVersion\":1,\"kind\":\"fact\"")
+                |> withExt
+
+            refusedFor RefusalClass.NotCanonical (FactWire.readText badTopOrder)
+            refusedFor RefusalClass.NotCanonical (FactWire.readFactText badTopOrder)
+
+            // Out-of-order nested record members alongside _ext.
+            let badNestedOrder =
+                wire.Replace(
+                    "\"hierarchy\":\"product\",\"path\":[\"acme\",\"widget-x\"]",
+                    "\"path\":[\"acme\",\"widget-x\"],\"hierarchy\":\"product\""
+                )
+                |> withExt
+
+            refusedFor RefusalClass.NotCanonical (FactWire.readText badNestedOrder)
+
+            // Unsorted Distribution.buckets alongside _ext (and numeric-like ordinal keys "10" < "2").
+            let dist =
+                factOf
+                    widget
+                    "revenue"
+                    q2
+                    (HumanAsserted "analyst-a")
+                    (Distribution(Map.ofList [ "10", d "1.0"; "2", d "2.0"; "p10", d "1.10"; "p90", d "3" ]))
+                    []
+                    "2026-07-02T06:00:00Z"
+
+            let distWire = ok (FactWire.writeFact dist)
+            Expect.equal (ok (FactWire.readFactText (withExt distWire))) dist "sorted buckets with _ext reads cleanly"
+
+            let unsortedBuckets =
+                distWire.Replace(
+                    "\"buckets\":{\"10\":\"1.0\",\"2\":\"2.0\",\"p10\":\"1.10\",\"p90\":\"3\"}",
+                    "\"buckets\":{\"2\":\"2.0\",\"10\":\"1.0\",\"p90\":\"3\",\"p10\":\"1.10\"}"
+                )
+                |> withExt
+
+            refusedFor RefusalClass.NotCanonical (FactWire.readText unsortedBuckets)
+
+            // ModelledFact: duplicate key, out-of-order members, and unsorted distributionSummary alongside _ext.
+            let mf =
+                ModelledFact.stamp {
+                    ModelledFactId = ""
+                    Subject = widget
+                    Metric = MetricRef "revenue"
+                    Value = Scalar(d "412000.00")
+                    Period = q2
+                    AsOf = at "2026-07-02T06:00:00Z"
+                    Model = {
+                        ModelId = "elasticity-panel-v1"
+                        ModelVersion = "2026-q2-v1"
+                        SpecHash = "sha256:2819c99bbb8cea4dd3afb8006533f00a031407c3846a2efb41e13beeadf8ffbf"
+                        DatasetVintageHash = "sha256:8c55e2b2427d11ca6d9fc88f919739405e6ac8871ba3df89b70dbdf61095a10b"
+                        ProviderId = "ridge-ols"
+                        RunMode = RefitPreview
+                    }
+                    Uncertainty =
+                        Some {
+                            StandardError = None
+                            Lower = None
+                            Upper = None
+                            ConfidenceLevel = None
+                            DistributionSummary =
+                                Some(Map.ofList [ "p05", d "364000.00"; "p50", d "412000.00"; "p95", d "462000.00" ])
+                            Method = "bootstrap"
+                        }
+                    Evidence = {
+                        ResultRef = None
+                        InputHashes = computedScalarInputs
+                        TriggerRef = None
+                    }
+                    Disclosure = Surfaceable
+                }
+
+            let mfWire = ok (ModelledFactWire.write mf)
+
+            Expect.equal
+                (ok (ModelledFactWire.readText (withExt mfWire)))
+                mf
+                "sorted modelled-fact with _ext reads cleanly"
+
+            let mfDupWithExt =
+                mfWire.Replace("\"metric\":\"revenue\"", "\"metric\":\"revenue\",\"metric\":\"revenue\"")
+                |> withExt
+
+            refusedFor RefusalClass.ShapeInvalid (ModelledFactWire.readText mfDupWithExt)
+
+            let mfBadOrderWithExt =
+                mfWire.Replace(
+                    "\"kind\":\"modelled-fact\",\"wireVersion\":1",
+                    "\"wireVersion\":1,\"kind\":\"modelled-fact\""
+                )
+                |> withExt
+
+            refusedFor RefusalClass.NotCanonical (ModelledFactWire.readText mfBadOrderWithExt)
+
+            let mfUnsortedSummaryWithExt =
+                mfWire.Replace(
+                    "\"distributionSummary\":{\"p05\":\"364000.00\",\"p50\":\"412000.00\",\"p95\":\"462000.00\"}",
+                    "\"distributionSummary\":{\"p95\":\"462000.00\",\"p50\":\"412000.00\",\"p05\":\"364000.00\"}"
+                )
+                |> withExt
+
+            refusedFor RefusalClass.NotCanonical (ModelledFactWire.readText mfUnsortedSummaryWithExt)
+
+            // Nesting depth > 64 inside an unknown extension member is refused cleanly.
+            let mfDeepExt =
+                mfWire.Substring(0, mfWire.Length - 1)
+                + ",\"_ext\":"
+                + String.replicate 64 "["
+                + "1"
+                + String.replicate 64 "]"
+                + "}"
+
+            refusedFor RefusalClass.ShapeInvalid (ModelledFactWire.readText mfDeepExt)
+        }
     ]
 
 let private corpusOrFail () =
