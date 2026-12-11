@@ -19,7 +19,7 @@ wire version is a breaking change here.
 
 ## 0.4.1 — released 2026-12-11 as `v0.4.1`
 
-Draft slot opened ahead of `v0.4.0` for unconditional duplicate-key and canonical ordering enforcement (Phase 71) and proportional-allocation fact reading (Phase 93). Untagged and pinned by no public consumer; entries grow here as each phase lands.
+Draft slot opened ahead of `v0.4.0` for unconditional duplicate-key and canonical ordering enforcement (Phase 71) and proportional-allocation fact reading (Phase 93). Tagged `v0.4.1` and published on nuget.org.
 
 **Hardening / conformance (Phase 71 — Fact wire specification version 1, revision 1.5; `DECISIONS.md` D18):**
 
