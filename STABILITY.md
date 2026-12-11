@@ -17,6 +17,10 @@ The wire format is versioned separately, by the Fact wire specification's `wireV
 is the specification's to make first; this package follows it, and a package version that reads or writes a new
 wire version is a breaking change here.
 
+## 0.4.1 — DRAFT
+
+Draft slot opened ahead of `v0.4.0` for unconditional duplicate-key and canonical ordering enforcement (Phase 71) and proportional-allocation fact reading (Phase 93). Untagged and pinned by no public consumer; entries grow here as each phase lands.
+
 ## 0.4.0 — released 2026-12-07 as `v0.4.0`
 
 **A breaking release.** Adds the `ModelledFact` document kind (Fact wire specification version 1, revision 1.4, §11)
