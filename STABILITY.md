@@ -27,6 +27,10 @@ Draft slot opened ahead of `v0.4.0` for unconditional duplicate-key and canonica
 - **Canonical ordering independent of unknown extension members (`FactWire.fs`):** declared record member order (`FACT_WIRE.md` §3.1 rule 3) and ascending UTF-16 ordinal map-key order on `Distribution.buckets` and `ModelUncertainty.distributionSummary` (§3.1 rule 4) are enforced unconditionally (`RefusalClass.NotCanonical`), even when a document carries unknown extension members (§3.2).
 - **Normative nesting depth bound:** `Json.MaxDepth = 64` (introduced defensively in `0.4.0`) is now certified against revision 1.5's conformance corpus (`204` vectors and `23` relations on .NET and Fable). No public type, signature, or valid document reading changes.
 
+**Reader allocation (Phase 93; `DECISIONS.md` D19):**
+
+- **Proportional allocation in the fact reader (`FactWire.fs`):** `FactWire.readFactText` reads a canonical `fact` document in a single pass and falls back to the general parser on any deviation. One read allocated about 48 to 63 times the document's size before; it now allocates 3.4 to 5.9 times (mean 4.6 across the 33 valid `fact` vectors of the revision 1.5 corpus; 2,944 B against 41,488 B on an 867-byte fact), on .NET and Fable. No rule is relaxed: every id is still verified and every canonical check still runs. No public type or signature changes.
+
 ## 0.4.0 — released 2026-12-07 as `v0.4.0`
 
 **A breaking release.** Adds the `ModelledFact` document kind (Fact wire specification version 1, revision 1.4, §11)
