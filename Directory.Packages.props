@@ -2,7 +2,7 @@
   <PropertyGroup>
     <!-- ONE property for every Fuaran.Core package this repository pins: they are produced by one
          repository at one version. Raise it in one edit, and only to a version nuget.org serves. -->
-    <FuaranCoreVersion>0.46.0</FuaranCoreVersion>
+    <FuaranCoreVersion>0.47.1</FuaranCoreVersion>
   </PropertyGroup>
   <ItemGroup>
     <PackageVersion Include="FSharp.Core" Version="10.1.300" />

@@ -17,7 +17,7 @@ module History =
     /// fact supersedes exactly its lineage's head at its acceptance, at a strictly later `AsOf`), or
     /// refuses with the class the first broken law names. `at` names the history in a refusal.
     let checkAt (at: string) (facts: Fact list) : Result<unit, Refusal> =
-        let rec go (i: int) (accepted: Fact list) (heads: Map<string, Fact>) (rest: Fact list) =
+        let rec go (i: int) (accepted: Map<string, Fact>) (heads: Map<string, Fact>) (rest: Fact list) =
             match rest with
             | [] -> Ok()
             | f :: tail ->
@@ -29,7 +29,7 @@ module History =
                         RefusalClass.FactIdMismatch
                         (where + ".id")
                         (sprintf "states %s, the frame gives %s" f.FactId computed)
-                elif accepted |> List.exists (fun g -> g.FactId = f.FactId) then
+                elif Map.containsKey f.FactId accepted then
                     refuse RefusalClass.HistoryIdRepeated where (sprintf "id %s was already accepted" f.FactId)
                 else
                     let key = Fact.lineageKey f
@@ -38,7 +38,7 @@ module History =
                     let verdict =
                         match f.Supersedes, current with
                         | Some s, _ ->
-                            match accepted |> List.tryFind (fun g -> g.FactId = s) with
+                            match Map.tryFind s accepted with
                             | None ->
                                 refuse
                                     RefusalClass.SupersedesUnknown
@@ -76,9 +76,9 @@ module History =
 
                     match verdict with
                     | Error e -> Error e
-                    | Ok() -> go (i + 1) (accepted @ [ f ]) (heads |> Map.add key f) tail
+                    | Ok() -> go (i + 1) (Map.add f.FactId f accepted) (Map.add key f heads) tail
 
-        go 0 [] Map.empty facts
+        go 0 Map.empty Map.empty facts
 
     /// `checkAt "history"`.
     let check (facts: Fact list) : Result<unit, Refusal> = checkAt "history" facts
@@ -124,10 +124,13 @@ module History =
     /// The ids visible at `at` (§6.4, L4), ascending ordinally: every fact accepted at or before `at`
     /// that no fact accepted at or before `at` supersedes.
     let visibleAt (history: Fact list) (at: Instant) : string list =
+        let superseded =
+            history
+            |> List.choose (fun g -> if g.AsOf <= at then g.Supersedes else None)
+            |> Set.ofList
+
         history
-        |> List.filter (fun f ->
-            f.AsOf <= at
-            && not (history |> List.exists (fun g -> g.Supersedes = Some f.FactId && g.AsOf <= at)))
+        |> List.filter (fun f -> f.AsOf <= at && not (Set.contains f.FactId superseded))
         |> List.map (fun f -> f.FactId)
         |> Ordinal.sort
 
