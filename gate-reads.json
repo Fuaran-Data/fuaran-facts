@@ -1,0 +1,13 @@
+{
+  "kind": "gateReads",
+  "landingAnnouncements": false,
+  "_": "What this repository's gate reads. The gate is verify.ps1 -> run.ps1: format, build, Expecto tests, Fable JS leg, and the publication-boundary sweep. The sweep reads every tracked file, so the record reads `**`.",
+  "reads": [
+    "**"
+  ],
+  "notRead": [],
+  "builds": [
+    "Fuaran.Facts.slnx"
+  ],
+  "notBuilt": []
+}
