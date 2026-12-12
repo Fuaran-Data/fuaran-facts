@@ -9,5 +9,10 @@
   "builds": [
     "Fuaran.Facts.slnx"
   ],
-  "notBuilt": []
+  "notBuilt": [
+    {
+      "path": "tests/Fuaran.Facts.Tests/Fable/Fuaran.Facts.Fable.fsproj",
+      "reason": "Compiled by dotnet fable in run.ps1, not part of Fuaran.Facts.slnx"
+    }
+  ]
 }
