@@ -17,9 +17,9 @@ The wire format is versioned separately, by the Fact wire specification's `wireV
 is the specification's to make first; this package follows it, and a package version that reads or writes a new
 wire version is a breaking change here.
 
-## 0.4.2 — DRAFT
+## 0.4.2 — released 2026-12-13 as `v0.4.2`
 
-Draft slot opened ahead of `v0.4.1` for the history checks' cost and the raise to `Fuaran.Core` 0.47.1 (Phase 78). Untagged and pinned by no public consumer.
+Draft slot opened ahead of `v0.4.1` for the history checks' cost and the raise to `Fuaran.Core` 0.47.1 (Phase 78). Tagged `v0.4.2` and published on nuget.org.
 
 - **History checks in proportional time (`Laws.fs`):** `History.checkAt` looks an accepted id up in a map, and `History.visibleAt` builds the superseded set once; each walked the accepted list per fact before, which cost quadratic time on a long history. Every law still runs, in the same order, and each refusal names the same class and site. No public type or signature changes.
 - **Dependency floor:** every `Fuaran.Core.*` pin is raised from 0.46.0 to 0.47.1, so a consumer of this version resolves Core at 0.47.1 or later.
