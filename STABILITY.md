@@ -17,6 +17,26 @@ The wire format is versioned separately, by the Fact wire specification's `wireV
 is the specification's to make first; this package follows it, and a package version that reads or writes a new
 wire version is a breaking change here.
 
+## 0.5.0 — draft slot, untagged
+
+Draft slot opened ahead of `v0.4.2` for the raise to `Fuaran.Core` 0.48.0 (`DECISIONS.md` D20). Certified against the
+Fact wire specification version 1, revision 1.5 (corpus of 204 vectors and 23 relations, on .NET and under Fable),
+with no byte of the corpus moved.
+
+**Breaking, by its dependency floor alone — what a consumer of 0.4.2 must change:**
+
+- **The floor.** Every `Fuaran.Core.*` pin is raised from 0.47.1 to 0.48.0: the nuspec declares `Fuaran.Core.Text`
+  and `Fuaran.Core.Unit` `>= 0.48.0`. A consumer that pins either below 0.48.0 is refused at restore (`NU1605`, a
+  downgrade) until it raises that pin. Core 0.48.0 is a breaking minor, so a consumer holding one Core version per
+  graph moves its other Core packages with it; what that costs it is Core's record (`docs/releases/0.48.0.md`). The
+  entry most likely to reach a consumer is Core's Phase 893: `ColumnType`, `Cell` and `ColumnData` gain an `Int64`
+  case, so an exhaustive match over any of them needs an `Int64` arm.
+- **Nothing else.** No public type, member or signature of this package moves. `Fuaran.Core.Text`'s and
+  `Fuaran.Core.Unit`'s public surfaces and sources are identical at 0.47.1 and 0.48.0. This package matches over no
+  Core column type, cell or column data, carries no Core 64-bit value, and every fact id, lineage key, definition
+  digest and rendering is the one 0.4.2 computed. The Fable source compiles and certifies beside
+  `Fuaran.Core.Column` 0.48.0.
+
 ## 0.4.2 — released 2026-12-13 as `v0.4.2`
 
 Draft slot opened ahead of `v0.4.1` for the history checks' cost and the raise to `Fuaran.Core` 0.47.1 (Phase 78). Tagged `v0.4.2` and published on nuget.org.

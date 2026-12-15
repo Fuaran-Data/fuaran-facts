@@ -8,7 +8,7 @@
     <WarnOn>3390;$(WarnOn)</WarnOn>
     <!-- The version every package in this repository ships at. Each released version has its own
          `v*` tag; STABILITY.md says whether the standing number is a draft slot or a released one. -->
-    <Version>0.4.2</Version>
+    <Version>0.5.0</Version>
     <FuaranStabilityRecord>STABILITY.md</FuaranStabilityRecord>
     <Authors>Andrew J. Willshire</Authors>
     <Company>Diametrical Ltd</Company>

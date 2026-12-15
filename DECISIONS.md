@@ -559,3 +559,31 @@ would save a further ~1.1 KB on .NET only, at the cost of diverging the .NET and
 when pure F# already meets <= 4.0x (3.4x measured) on both targets. (c) Optimize `Json.parse` alone
 without a single-pass fact reader: `Json.parse` + AST + field readers still allocates ~12–15 KB
 (~15x–18x) on an 867-byte fact, far short of proportional allocation.
+
+## D20 — 0.5.0: the package moves to Core 0.48.0, and the slot is a minor by D16 (2026-12-15)
+
+A consumer holds one `Fuaran.Core` version per restore graph, and another package in such a graph is already on Core
+0.48.0, so this package's floor of 0.47.1 kept a second Core version beside it. **Premises checked at take:**
+`<Version>` was 0.4.2 and `v0.4.2` was tagged and served by nuget.org, so the move needs a new slot;
+`FuaranCoreVersion` was 0.47.1, one property for every Core package; nuget.org serves `Fuaran.Core.Text`,
+`Fuaran.Core.Unit` and `Fuaran.Core.Column` at 0.48.0.
+
+**(1) Measured: the raise costs nothing in this package.** With the pin at 0.48.0 and nothing else changed, the
+restore resolved both packages at 0.48.0, the build had no error and no warning, the suite passed 105 of 105, and
+both legs certified 204 of 204 vectors and 23 relations, the JavaScript leg compiling beside `Fuaran.Core.Column`
+0.48.0. Core's record agrees: none of the nine `api/` baselines that moved between `v0.47.1` and `v0.48.0` is
+`Fuaran.Core.Text` or `Fuaran.Core.Unit`, and neither package's sources changed in the range. Core 0.48.0's Phase 893
+adds `Int64` cases to the closed `ColumnType`, `Cell` and `ColumnData` unions; no source here (library, suite or
+JavaScript leg) matches over any of them, by compiler (`FS0025` is an error here, and none fired) and by text search,
+and the library carries no Core 64-bit value, so there is no arm to name and no value to carry or refuse. The leg's
+one match over a Column union is over `FieldChange.Unit`, which 0.48.0 did not move. No source changes.
+
+**(2) The class is breaking, and the version is 0.5.0.** D16 rules that a raised floor on a type the surface names
+(`Fuaran.Core.UnitOfMeasure`) is breaking when the Core range it moves a consumer across is not free, because the
+number is what tells a consumer what adopting it costs. Core 0.48.0 is a breaking minor whose closed-union additions
+reach any consumer that matches over a column type or a cell. So the slot is the next minor, not 0.4.3. The 0.4.2
+slot raised the floor from 0.46.0 to 0.47.1 as a patch, across Core's breaking 0.47.0; it recorded no decision
+departing from D16, and this slot follows D16 rather than that precedent.
+
+*Alternatives.* (a) 0.4.3, after 0.4.2: tells a consumer the update is free when it moves their Core across a
+breaking minor. (b) Leave the floor at 0.47.1: keeps the second Core version in the graph, which is the defect.
