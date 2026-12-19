@@ -24,10 +24,10 @@
     <Compile Include="LegacyFact.fs" />
   </ItemGroup>
   <ItemGroup>
-    <None Include="../../README.md" Pack="true" PackagePath="\" />
+    <None Include="../../README.md" Pack="true" PackagePath="/" />
     <!-- Fable source distribution: a Fable-compiled consumer compiles this package from source. -->
-    <Content Include="$(MSBuildProjectFile)" PackagePath="fable\" />
-    <Content Include="*.fs" PackagePath="fable\" />
+    <Content Include="$(MSBuildProjectFile)" PackagePath="fable/" />
+    <Content Include="*.fs" PackagePath="fable/" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="FSharp.Core" />
