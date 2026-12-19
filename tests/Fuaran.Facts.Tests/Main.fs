@@ -4,4 +4,4 @@ open Expecto
 
 [<EntryPoint>]
 let main argv =
-    runTestsWithCLIArgs [] argv (testList "Fuaran.Facts" [ Tests.all; ModelledFactTests.tests ])
+    runTestsWithCLIArgs [] argv (testList "Fuaran.Facts" [ Tests.all; ModelledFactTests.tests; FactTrustTests.tests ])

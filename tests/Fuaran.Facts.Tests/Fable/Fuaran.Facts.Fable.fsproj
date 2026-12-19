@@ -22,10 +22,12 @@
     <Compile Include="..\SameInputs.fs" Link="SameInputs.fs" />
     <Compile Include="..\LegacyShape.fs" Link="LegacyShape.fs" />
     <Compile Include="..\ModelledFactTests.fs" Link="ModelledFactTests.fs" />
+    <Compile Include="..\FactTrustTests.fs" Link="FactTrustTests.fs" />
     <Compile Include="Main.fs" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\..\src\Fuaran.Facts\Fuaran.Facts.fsproj" />
+    <ProjectReference Include="..\..\..\src\Fuaran.Facts.Trust\Fuaran.Facts.Trust.fsproj" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="FSharp.Core" />

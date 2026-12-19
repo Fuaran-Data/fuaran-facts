@@ -226,8 +226,13 @@ let private run (corpus: string) : int =
         for name, why in modelled do
             eprintfn "  FAIL modelled-fact %s: %s" name why
 
+        let factTrust = FactTrustTests.fableFailures ()
+
+        for name, why in factTrust do
+            eprintfn "  FAIL fact-trust %s: %s" name why
+
         printfn
-            "fable leg: certified %d of %d vectors and %d relations; %d same-input ids; %d legacy-shape facts, %d with a stored token, %d ambiguous pairs; compiled beside Fuaran.Core.Column; json depth bound, duplicate-key/order and modelled-fact cross-type checks passed"
+            "fable leg: certified %d of %d vectors and %d relations; %d same-input ids; %d legacy-shape facts, %d with a stored token, %d ambiguous pairs; %d fact-trust parity suites; compiled beside Fuaran.Core.Column; json depth bound, duplicate-key/order and modelled-fact cross-type checks passed"
             outcome.Executed
             outcome.Listed
             outcome.RelationsChecked
@@ -235,6 +240,7 @@ let private run (corpus: string) : int =
             LegacyShape.samples.Length
             LegacyShape.storedTokenSamples.Length
             LegacyShape.ambiguities.Length
+            FactTrustTests.parityCases.Length
 
         let failed =
             outcome.Failures.Length
@@ -244,6 +250,7 @@ let private run (corpus: string) : int =
             + depth.Length
             + dupOrder.Length
             + modelled.Length
+            + factTrust.Length
 
         if failed > 0 || outcome.Listed = 0 || outcome.Executed <> outcome.Listed then
             eprintfn "fable leg: %d failure(s)" failed

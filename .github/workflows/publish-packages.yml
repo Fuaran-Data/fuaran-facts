@@ -73,9 +73,9 @@ jobs:
       # The conformance corpus is a build input of the tests, not of the package: the pack below
       # needs nothing but nuget.org, which is also the honest test that the package does.
       - name: Pack
-        run: >
-          dotnet pack src/Fuaran.Facts/Fuaran.Facts.fsproj
-          -c Release -o "$GITHUB_WORKSPACE/artifacts" --nologo
+        run: |
+          dotnet pack src/Fuaran.Facts/Fuaran.Facts.fsproj -c Release -o "$GITHUB_WORKSPACE/artifacts" --nologo
+          dotnet pack src/Fuaran.Facts.Trust/Fuaran.Facts.Trust.fsproj -c Release -o "$GITHUB_WORKSPACE/artifacts" --nologo
 
       # Trusted Publishing (OIDC): a policy on nuget.org (repository owner / repository / this
       # workflow's file name) exchanges the job's OIDC token for a one-hour API key, so there is no

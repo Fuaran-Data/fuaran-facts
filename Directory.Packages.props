@@ -10,6 +10,8 @@
          algebra (Unit). Both are FSharp.Core-only and Fable-clean. -->
     <PackageVersion Include="Fuaran.Core.Text" Version="$(FuaranCoreVersion)" />
     <PackageVersion Include="Fuaran.Core.Unit" Version="$(FuaranCoreVersion)" />
+    <!-- Companion projection onto Fact-free Fuaran.Trust (Fuaran.Facts.Trust only; Fuaran.Facts stays Core-only). -->
+    <PackageVersion Include="Fuaran.Trust" Version="0.2.0" />
     <!-- TEST-ONLY. -->
     <PackageVersion Include="Expecto" Version="9.0.4" />
     <PackageVersion Include="Fable.Core" Version="5.0.0" />

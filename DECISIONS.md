@@ -587,3 +587,50 @@ departing from D16, and this slot follows D16 rather than that precedent.
 
 *Alternatives.* (a) 0.4.3, after 0.4.2: tells a consumer the update is free when it moves their Core across a
 breaking minor. (b) Leave the floor at 0.47.1: keeps the second Core version in the graph, which is the defect.
+
+## D21 — `Fuaran.Facts.Trust`: a companion package projects the Fact kernel onto Fact-free `Fuaran.Trust` (2026-12-19)
+
+`Fuaran.Facts` carries disclosure labels as data and attaches no enforcement rule to them (D8), while `Fuaran.Trust`
+provides pure, formally verified governance evaluators for disclosure egress, derivation taint, version-narrowed and
+contributor-scoped declassification, crossing budgets, and `ModelInput` admission over abstract `TrustClassification`,
+`TrustNode`, and `DisclosedItem` values with zero dependency on `Fuaran.Facts`. Consumers that hold `Fact` records need
+one canonical, Fable-clean projection between the two without coupling either kernel to the other's dependency graph.
+
+**(1) A second package in this repository, leaving `Fuaran.Facts` Core-only.** `src/Fuaran.Facts.Trust` ships
+`Fuaran.Facts.Trust` (`net10.0` assembly plus `fable/` sources, packed and published alongside `Fuaran.Facts` at the
+repository's single `<Version>`), depending on `FSharp.Core`, `Fuaran.Facts`, and `Fuaran.Trust` (`0.2.0`, over the
+same `Fuaran.Core` `0.48.0` floor). `Fuaran.Facts` itself gains no dependency on `Fuaran.Trust`, `Fuaran.Policy`,
+`Fuaran.AI`, or `Fuaran.Core.Wire`.
+
+**(2) Exact derivation, supersession, and lineage-honesty projection (`FactInput` and `FactTrust`).**
+
+- **Classification (`FactTrust.ofDisclosure`, `toDisclosure`, `evaluateDirect`):** total isomorphism between
+  `Fuaran.Facts.Disclosure` (`Surfaceable`, `Internal`, `Restricted policyRef`) and `Fuaran.Trust.TrustClassification`.
+- **Declassifier operation and version (`FactTrust.operationOf`, `toNode`):** `MethodRef.Computed(operationId, version, _)`
+  maps to `Operation = Some(operationId, Some version)` (or `Some(operationId, None)` when `version` is empty), so
+  version-narrowed `DeclassificationRoutine` rules clear taint solely at named versions; `HumanAsserted` and `Imported`
+  map to `None` and can never act as declassifiers even if their principal or certificate identifier collides with a
+  routine identifier.
+- **Supersession non-conduit invariant:** `Fact.Supersedes` records within-lineage replacement, never derivation.
+  Neither `FactTrust.toNode` nor `FactTrust.buildGraph` ever places `Supersedes` into `TrustNode.UpstreamIds`, while
+  any downstream fact whose `Evidence.InputHashes` cites a superseded fact's `Series` address continues to inherit that
+  producer's taint.
+- **`FactInput` computed lineage vs `SeriesAddress` inferred lineage:** `FactInput` (`fact:<factId>` entries in
+  `Evidence.InputHashes`) names upstream facts explicitly and raises no `TrustFinding.LineageInferred` finding.
+  Non-`FactInput` entries in `Evidence.InputHashes` resolve across `Map<string, Fact>` to every fact whose
+  `FactValue.Series(address, _)` matches `address.Text` (`ContentAddress` or `HostKey`), and any walked node without a
+  `computedLineage` override that carries non-`FactInput` evidence entries (whether resolved to a `Series` producer or
+  orphan) is reported in `TrustFinding.LineageInferred`.
+- **Value-blind `DisclosedItem` projection (`FactTrust.discloseFact`, `toDisclosedFact`, `toDisclosedFactWith`):**
+  Fact-free `Fuaran.Trust` models disclosed structured records as `DisclosedItem`. `FactTrust.toDisclosedFact` stamps
+  `Kind = "fact"`, `ItemId = fact.FactId`, `Scope = scope.Value`, and `Citations = [ CitationRef.Fact fact.FactId ]`,
+  rendering `Summary` via `FactRendering.renderFor` solely when `Verdict = DisclosureVerdict.Disclosable` and
+  suppressing `Summary` to `""` whenever denied so withheld magnitudes never enter `DisclosedItem` even prior to
+  `ModelInput.tryAddItem`.
+
+*Alternatives.* (a) Reference `Fuaran.Facts` from `Fuaran.Trust`: inverts the dependency direction between the
+foundation trust kernel and the data layer. (b) Add `Fuaran.Trust` directly to `Fuaran.Facts`: widens the Fact wire
+reference package's dependency floor and blurs D8's boundary between wire data and governance evaluation. (c) Delegate
+`Findings` unadjusted to raw `TrustTaint.analyze`: `TrustNode` carries a single `UpstreamIds` list, so unadjusted graph
+analysis would misreport explicit `FactInput` derivations as `LineageInferred` and omit orphan non-`FactInput`
+derivations that matched no stored `Series` producer.

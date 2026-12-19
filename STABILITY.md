@@ -31,11 +31,29 @@ with no byte of the corpus moved.
   graph moves its other Core packages with it; what that costs it is Core's record (`docs/releases/0.48.0.md`). The
   entry most likely to reach a consumer is Core's Phase 893: `ColumnType`, `Cell` and `ColumnData` gain an `Int64`
   case, so an exhaustive match over any of them needs an `Int64` arm.
-- **Nothing else.** No public type, member or signature of this package moves. `Fuaran.Core.Text`'s and
-  `Fuaran.Core.Unit`'s public surfaces and sources are identical at 0.47.1 and 0.48.0. This package matches over no
+- **Nothing else in `Fuaran.Facts`.** No public type, member or signature of `Fuaran.Facts` moves. `Fuaran.Core.Text`'s and
+  `Fuaran.Core.Unit`'s public surfaces and sources are identical at 0.47.1 and 0.48.0. `Fuaran.Facts` matches over no
   Core column type, cell or column data, carries no Core 64-bit value, and every fact id, lineage key, definition
   digest and rendering is the one 0.4.2 computed. The Fable source compiles and certifies beside
   `Fuaran.Core.Column` 0.48.0.
+
+**Additive — companion package (`Fuaran.Facts.Trust`; `DECISIONS.md` D21):**
+
+- **`Fuaran.Facts.Trust` (`src/Fuaran.Facts.Trust/`):** new Fable-clean companion package (`lib/net10.0` assembly and
+  `fable/` sources) projecting `Fuaran.Facts` onto Fact-free `Fuaran.Trust` (`0.2.0`), while keeping `Fuaran.Facts`
+  itself free of any `Fuaran.Trust` dependency:
+  - `FactInput` (`Prefix`, `ofFactId`, `tryFactId`, `factIdsOf`, `inferredInputsOf`) for explicit `fact:<factId>`
+    evidence entries;
+  - `FactTrust.ofDisclosure`, `FactTrust.toDisclosure`, and `FactTrust.evaluateDirect` bridging
+    `Fuaran.Facts.Disclosure` and `Fuaran.Trust.TrustClassification`;
+  - `FactTrust.operationOf`, `FactTrust.seriesAddressOf`, `FactTrust.seriesProducers`, `FactTrust.toNodeWithProducers`,
+    `FactTrust.toNode`, and `FactTrust.buildGraph` preserving `MethodRef.Computed(operationId, version, _)`
+    declassifier metadata, `FactInput` computed lineage edges, and `SeriesAddress` inferred derivation edges while
+    excluding `Fact.Supersedes` within-lineage corrections from derivation taint conduits;
+  - `FactTrust.analyzeGraph`, `FactTrust.analyzeGraphWithLineage`, `FactTrust.evaluateFact`,
+    `FactTrust.evaluateFactWith`, `FactTrust.discloseFact`, `FactTrust.toDisclosedFact`, and
+    `FactTrust.toDisclosedFactWith` over `Map<string, Fact>`, preserving `FactInput` vs `SeriesAddress` lineage
+    findings and projecting onto `Fuaran.Trust.DisclosedItem` with withheld summaries suppressed.
 
 ## 0.4.2 — released 2026-12-13 as `v0.4.2`
 

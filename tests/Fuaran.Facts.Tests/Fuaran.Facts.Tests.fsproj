@@ -15,11 +15,13 @@
     <!-- .NET only. -->
     <Compile Include="Corpus.fs" />
     <Compile Include="ModelledFactTests.fs" />
+    <Compile Include="FactTrustTests.fs" />
     <Compile Include="Tests.fs" />
     <Compile Include="Main.fs" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\src\Fuaran.Facts\Fuaran.Facts.fsproj" />
+    <ProjectReference Include="..\..\src\Fuaran.Facts.Trust\Fuaran.Facts.Trust.fsproj" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="FSharp.Core" />
