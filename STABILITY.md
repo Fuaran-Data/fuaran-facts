@@ -17,25 +17,43 @@ The wire format is versioned separately, by the Fact wire specification's `wireV
 is the specification's to make first; this package follows it, and a package version that reads or writes a new
 wire version is a breaking change here.
 
-## 0.5.0 — draft slot, untagged
+## 0.6.0 — draft slot, untagged
 
-Draft slot opened ahead of `v0.4.2` for the raise to `Fuaran.Core` 0.48.0 (`DECISIONS.md` D20). Certified against the
-Fact wire specification version 1, revision 1.5 (corpus of 204 vectors and 23 relations, on .NET and under Fable),
-with no byte of the corpus moved.
+Draft slot opened ahead of `v0.5.0` for temporal aggregation declarations on `MetricDefinition` (Phase 63; `DECISIONS.md`
+D22) and the `Fuaran.Facts.Trust` companion package (`DECISIONS.md` D21). Certified against the Fact wire specification
+version 1, revision 1.6 (corpus of 217 vectors and 23 relations, on .NET and under Fable), with all 204 pre-1.6 vectors
+encoding and digesting byte for byte identically.
 
-**Breaking, by its dependency floor alone — what a consumer of 0.4.2 must change:**
+**Breaking — what a consumer of 0.5.0 must change (migration note):**
 
-- **The floor.** Every `Fuaran.Core.*` pin is raised from 0.47.1 to 0.48.0: the nuspec declares `Fuaran.Core.Text`
-  and `Fuaran.Core.Unit` `>= 0.48.0`. A consumer that pins either below 0.48.0 is refused at restore (`NU1605`, a
-  downgrade) until it raises that pin. Core 0.48.0 is a breaking minor, so a consumer holding one Core version per
-  graph moves its other Core packages with it; what that costs it is Core's record (`docs/releases/0.48.0.md`). The
-  entry most likely to reach a consumer is Core's Phase 893: `ColumnType`, `Cell` and `ColumnData` gain an `Int64`
-  case, so an exhaustive match over any of them needs an `Int64` arm.
-- **Nothing else in `Fuaran.Facts`.** No public type, member or signature of `Fuaran.Facts` moves. `Fuaran.Core.Text`'s and
-  `Fuaran.Core.Unit`'s public surfaces and sources are identical at 0.47.1 and 0.48.0. `Fuaran.Facts` matches over no
-  Core column type, cell or column data, carries no Core 64-bit value, and every fact id, lineage key, definition
-  digest and rendering is the one 0.4.2 computed. The Fable source compiles and certifies beside
-  `Fuaran.Core.Column` 0.48.0.
+- **`MetricDefinition` gains `TemporalRollUp: TemporalRollUp option` (`Types.fs`):** every full `MetricDefinition` record
+  literal must assign `TemporalRollUp` (`FS0764`). Set `TemporalRollUp = None` when temporal aggregation is undeclared,
+  `Some TemporalRollUp.Additive` for a flow metric whose disjoint finer periods sum to a coarser period (for example,
+  revenue or completed orders), or `Some TemporalRollUp.NonAdditive` for a stock, balance, rate, ratio, quantile or
+  period average whose finer periods must never be summed (for example, inventory level or headcount).
+- **A metric a consumer wants summed over time must now say so:** `Definition.sumsOverTime` answers `true` solely when
+  `TemporalRollUp = Some TemporalRollUp.Additive`. An undeclared metric (`TemporalRollUp = None`) answers `false`, and
+  `RollUp` (which states parent-to-children aggregation across subjects only) is never consulted. Any consumer that
+  previously inferred temporal summability from `RollUp` must declare `TemporalRollUp = Some TemporalRollUp.Additive` on
+  each flow metric it sums across periods and call `Definition.sumsOverTime`.
+- **Unchanged closed unions and stored definitions:** `RollUp` and `RefusalClass` (22 codes) are unchanged, and
+  `TemporalRollUp` carries `[<RequireQualifiedAccess>]` so `RollUp`'s unqualified `Additive` and `NonAdditive` cases are
+  not shadowed. Every stored `metricDefinition` and `metricRegistry` document without `temporalRollUp` reads, writes and
+  digests (`FactWire.metricDigest`, `FactWire.definitionDigest`) byte for byte as in `0.5.0`.
+
+**Additive — Fact wire specification revision 1.6 (`Types.fs`, `Definitions.fs`, `FactWire.fs`; `DECISIONS.md` D22):**
+
+- **`TemporalRollUp` (`Types.fs`):** `[<RequireQualifiedAccess>]` union with `TemporalRollUp.Additive` and
+  `TemporalRollUp.NonAdditive`, documented distinctly from subject `RollUp`.
+- **`Definition.sumsOverTime` (`Definitions.fs`):** `MetricDefinition -> bool`, the single predicate answering whether a
+  metric's finer periods may be summed into a coarser period (`true` solely for `Some TemporalRollUp.Additive`).
+- **`FactWire` revision 1.6 support (`FactWire.fs`):** writes and reads optional omitted-when-undeclared tail member 14
+  `temporalRollUp` (`{"kind":"additive"}` | `{"kind":"nonAdditive"}`) after `context` on `metricDefinition` (standalone,
+  inside `metricRegistry`, and inside `renderedValue.metric`). When `TemporalRollUp = None`, the member is omitted (never
+  `null`) so pre-1.6 bytes and digests do not move; when present, `FactWire.metricDigest` and `FactWire.definitionDigest`
+  cover it as part of the canonical bytes (§7.5). Refuses unknown `temporalRollUp.kind` with `RefusalClass.KindUnknown`,
+  `"temporalRollUp": null` / non-object / missing string `kind` with `RefusalClass.ShapeInvalid`, and out-of-order
+  `temporalRollUp` (before `context`, with or without unknown extension members) with `RefusalClass.NotCanonical`.
 
 **Additive — companion package (`Fuaran.Facts.Trust`; `DECISIONS.md` D21):**
 
@@ -54,6 +72,26 @@ with no byte of the corpus moved.
     `FactTrust.evaluateFactWith`, `FactTrust.discloseFact`, `FactTrust.toDisclosedFact`, and
     `FactTrust.toDisclosedFactWith` over `Map<string, Fact>`, preserving `FactInput` vs `SeriesAddress` lineage
     findings and projecting onto `Fuaran.Trust.DisclosedItem` with withheld summaries suppressed.
+
+## 0.5.0 — released 2026-12-19 as `v0.5.0`
+
+Draft slot opened ahead of `v0.4.2` for the raise to `Fuaran.Core` 0.48.0 (`DECISIONS.md` D20). Certified against the
+Fact wire specification version 1, revision 1.5 (corpus of 204 vectors and 23 relations, on .NET and under Fable),
+with no byte of the corpus moved. Tagged `v0.5.0` and published on nuget.org.
+
+**Breaking, by its dependency floor alone — what a consumer of 0.4.2 must change:**
+
+- **The floor.** Every `Fuaran.Core.*` pin is raised from 0.47.1 to 0.48.0: the nuspec declares `Fuaran.Core.Text`
+  and `Fuaran.Core.Unit` `>= 0.48.0`. A consumer that pins either below 0.48.0 is refused at restore (`NU1605`, a
+  downgrade) until it raises that pin. Core 0.48.0 is a breaking minor, so a consumer holding one Core version per
+  graph moves its other Core packages with it; what that costs it is Core's record (`docs/releases/0.48.0.md`). The
+  entry most likely to reach a consumer is Core's Phase 893: `ColumnType`, `Cell` and `ColumnData` gain an `Int64`
+  case, so an exhaustive match over any of them needs an `Int64` arm.
+- **Nothing else in `Fuaran.Facts`.** No public type, member or signature of `Fuaran.Facts` moves. `Fuaran.Core.Text`'s and
+  `Fuaran.Core.Unit`'s public surfaces and sources are identical at 0.47.1 and 0.48.0. `Fuaran.Facts` matches over no
+  Core column type, cell or column data, carries no Core 64-bit value, and every fact id, lineage key, definition
+  digest and rendering is the one 0.4.2 computed. The Fable source compiles and certifies beside
+  `Fuaran.Core.Column` 0.48.0.
 
 ## 0.4.2 — released 2026-12-13 as `v0.4.2`
 

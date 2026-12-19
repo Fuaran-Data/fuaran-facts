@@ -166,13 +166,25 @@ type RecomputePolicy =
     /// recomputes. What an undeclared policy (`None`) means.
     | Manual
 
-/// How a metric's value at a parent subject relates to its children's (§7.1).
+/// How a metric's value at a parent subject relates to its children's over the same period (§7.1).
+/// Speaks solely about subjects, never about time (see `TemporalRollUp`).
 [<NoComparison>]
 type RollUp =
     /// A parent's value is the sum of its children's, within `tolerance` (not negative), in the
     /// metric's unit.
     | Additive of tolerance: DecimalText
     /// A parent is not the sum of its children (a ratio, an average, a share).
+    | NonAdditive
+
+/// How a metric's values over finer periods relate to a coarser period for the same subject (§7.1,
+/// revision 1.6). Speaks solely about time, independently of `RollUp` (which speaks about subjects).
+[<RequireQualifiedAccess>]
+type TemporalRollUp =
+    /// Disjoint finer periods that partition a coarser period sum to the coarser period's value, in
+    /// the metric's unit (a flow, such as revenue or completed orders).
+    | Additive
+    /// Finer periods must not be summed into a coarser period (a stock or balance such as inventory
+    /// or headcount, a rate, a ratio, a quantile or a period average).
     | NonAdditive
 
 /// How a value is shown (§7.1), independent of any host's formatting library.
@@ -216,10 +228,15 @@ type MetricDefinition = {
     /// A method-identity selector naming the lineage a method-less read prefers
     /// (`CanonicalMethod.matches`).
     CanonicalMethod: string option
-    /// Roll-up semantics; `None` is undeclared.
+    /// Roll-up semantics across subjects (a parent subject versus its children over the same
+    /// period); `None` is undeclared. Never about time (see `TemporalRollUp`).
     RollUp: RollUp option
     /// Prose about what the metric means; never a figure.
     Context: string option
+    /// Roll-up semantics over time (finer periods versus a coarser period for the same subject,
+    /// §7.1 revision 1.6); `None` is undeclared, is omitted on the wire, and is not permission to
+    /// sum over time (`Definition.sumsOverTime`).
+    TemporalRollUp: TemporalRollUp option
     /// The host's recompute policy; `None` is undeclared, which a host treats as `Manual`. Carried
     /// beside the wire members: `FactWire` neither writes nor reads it, and it is not in the
     /// definition digest (the specification's D2, ruling 5).

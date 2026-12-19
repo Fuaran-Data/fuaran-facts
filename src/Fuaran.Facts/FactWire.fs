@@ -111,32 +111,48 @@ module FactWire =
         | [] -> false
         | h :: tail -> if h = k then true else containsName tail k
 
-    /// Takes the declared members of a record, noting any member it does not declare and verifying
-    /// declared member order independently of unknown extension members (§3.1 rule 3, §3.2).
-    let private members (ctx: Ctx) (v: JsonValue) (at: string) (names: string list) =
+    /// Takes the declared members of a record (with any omitted-when-undeclared optional members,
+    /// §3.1 rule 5), noting any member it does not declare and verifying declared member order
+    /// independently of unknown extension members (§3.1 rule 3, §3.2).
+    let private membersWithOptional
+        (ctx: Ctx)
+        (v: JsonValue)
+        (at: string)
+        (required: string list)
+        (optional: string list)
+        =
         let m = obj v at
-        let mutable expected = names
-        let mutable ordered = true
+
+        let declared =
+            if List.isEmpty optional then
+                required
+            else
+                required @ optional
 
         for k, _ in m do
-            if containsName names k then
-                match expected with
-                | h :: tail when h = k -> expected <- tail
-                | _ -> ordered <- false
-            else
+            if not (containsName declared k) then
                 let path = at + "." + k
 
                 if not (ctx.Unknown.Contains path) then
                     ctx.Unknown.Add path
 
-        for name in names do
+        for name in required do
             if not (hasMember m name) then
                 refuse RefusalClass.ShapeInvalid at (sprintf "member '%s' is missing" name)
 
-        if not ordered || not (List.isEmpty expected) then
+        let expectedInOrder = declared |> List.filter (hasMember m)
+
+        let knownInDoc =
+            m
+            |> List.choose (fun (k, _) -> if containsName declared k then Some k else None)
+
+        if knownInDoc <> expectedInOrder then
             ctx.NoteNonCanonical(at, "declared members are not in declaration order")
 
         m
+
+    let private members (ctx: Ctx) (v: JsonValue) (at: string) (names: string list) =
+        membersWithOptional ctx v at names []
 
     /// Verifies that a map's keys appear in strictly ascending UTF-16 ordinal order (§3.1 rule 4,
     /// §3.2), independently of unknown extension members.
@@ -684,10 +700,12 @@ module FactWire =
         "context"
     ]
 
+    let private metricOptionalMembers = [ "temporalRollUp" ]
+
     let private readMetricDefinition (ctx: Ctx) (v: JsonValue) (at: string) : MetricDefinition =
         obj v at |> ignore
         head v at "metricDefinition"
-        let m = members ctx v at metricMembers
+        let m = membersWithOptional ctx v at metricMembers metricOptionalMembers
         let id = readDefinitionId (get m "id") (at + ".id")
         let name = str (get m "name") (at + ".name") true
         let unitText = str (get m "unit") (at + ".unit") false
@@ -754,6 +772,22 @@ module FactWire =
                     members ctx r (at + ".rollUp") [ "kind" ] |> ignore
                     Some NonAdditive
 
+        let temporalRollUp =
+            match tryMember m "temporalRollUp" with
+            | None -> None
+            | Some JNull ->
+                refuse
+                    RefusalClass.ShapeInvalid
+                    (at + ".temporalRollUp")
+                    "temporalRollUp is omitted when undeclared, never null"
+            | Some r ->
+                let tk = kindOf r (at + ".temporalRollUp") [ "additive"; "nonAdditive" ]
+                members ctx r (at + ".temporalRollUp") [ "kind" ] |> ignore
+
+                match tk with
+                | "additive" -> Some TemporalRollUp.Additive
+                | _ -> Some TemporalRollUp.NonAdditive
+
         {
             Id = id
             Name = name
@@ -766,6 +800,7 @@ module FactWire =
             CanonicalMethod = canonicalMethod
             RollUp = rollUp
             Context = context
+            TemporalRollUp = temporalRollUp
             RecomputePolicy = None
         }
 
@@ -1005,6 +1040,10 @@ module FactWire =
              | Some(Additive t) -> JObject [ "kind", JString "additive"; "tolerance", JString t.Text ]
              | Some NonAdditive -> JObject [ "kind", JString "nonAdditive" ])
             "context", optString d.Context
+            match d.TemporalRollUp with
+            | None -> ()
+            | Some TemporalRollUp.Additive -> "temporalRollUp", JObject [ "kind", JString "additive" ]
+            | Some TemporalRollUp.NonAdditive -> "temporalRollUp", JObject [ "kind", JString "nonAdditive" ]
         ]
 
     let private subjectDefinitionTree (d: SubjectDefinition) : JsonValue =

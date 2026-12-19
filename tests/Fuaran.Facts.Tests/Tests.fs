@@ -469,6 +469,7 @@ let private revenue: MetricDefinition = {
     CanonicalMethod = Some "computed:rollup"
     RollUp = Some(Additive(d "0.50"))
     Context = Some "Net invoiced revenue after refunds, recognised in the period the order shipped."
+    TemporalRollUp = None
     RecomputePolicy = None
 }
 
@@ -599,6 +600,137 @@ let definitionTests =
                 (FactWire.metricDigest (byId "minOrderValue"))
                 (FactWire.metricDigest (byId "minordervalue"))
                 "never folded: two definitions, two digests"
+        }
+
+        test "temporalRollUp: an undeclared metric omits the member and keeps its exact pre-1.6 bytes and digest" {
+            let text = ok (FactWire.write (MetricDefinitionDocument revenue))
+            Expect.isFalse (text.Contains "temporalRollUp") "omitted when None, never written as null"
+
+            Expect.equal
+                (FactWire.metricDigest revenue)
+                (Ok "sha256:be7f91ca43cf72d7a5a4f18c1a2083d207ea7489f75f0044aefc52c89d795ed7")
+                "definition/metric-revenue digest is unchanged byte for byte"
+
+            match FactWire.readText text with
+            | Ok {
+                     Document = MetricDefinitionDocument read
+                     UnknownMembers = []
+                 } -> Expect.equal read.TemporalRollUp None "absence reads back as None"
+            | other -> failtestf "expected undeclared definition back, got %A" other
+        }
+
+        test "temporalRollUp: additive and nonAdditive round-trip as member 14 and move the definition digest" {
+            let flow = {
+                revenue with
+                    TemporalRollUp = Some TemporalRollUp.Additive
+            }
+
+            let stock = {
+                revenue with
+                    TemporalRollUp = Some TemporalRollUp.NonAdditive
+            }
+
+            let flowText = ok (FactWire.write (MetricDefinitionDocument flow))
+            let stockText = ok (FactWire.write (MetricDefinitionDocument stock))
+
+            Expect.isTrue
+                (flowText.EndsWith
+                    "\"context\":\"Net invoiced revenue after refunds, recognised in the period the order shipped.\",\"temporalRollUp\":{\"kind\":\"additive\"}}")
+                "additive written at tail member 14 after context"
+
+            Expect.isTrue
+                (stockText.EndsWith
+                    "\"context\":\"Net invoiced revenue after refunds, recognised in the period the order shipped.\",\"temporalRollUp\":{\"kind\":\"nonAdditive\"}}")
+                "nonAdditive written at tail member 14 after context"
+
+            Expect.equal
+                (FactWire.metricDigest flow)
+                (Ok "sha256:50ba30c89fb5d73b251c24416646605d6b6729dfc6a8e17f63cb2ab3ba0e2b6a")
+                "matches definition/metric-revenue-temporal-additive digest"
+
+            Expect.notEqual
+                (FactWire.metricDigest flow)
+                (FactWire.metricDigest revenue)
+                "additive digest differs from undeclared"
+
+            Expect.notEqual
+                (FactWire.metricDigest stock)
+                (FactWire.metricDigest revenue)
+                "nonAdditive digest differs from undeclared"
+
+            Expect.notEqual
+                (FactWire.metricDigest flow)
+                (FactWire.metricDigest stock)
+                "additive and nonAdditive digests differ"
+
+            for expected, text in
+                [
+                    Some TemporalRollUp.Additive, flowText
+                    Some TemporalRollUp.NonAdditive, stockText
+                ] do
+                match FactWire.readText text with
+                | Ok {
+                         Document = MetricDefinitionDocument read
+                         UnknownMembers = []
+                     } -> Expect.equal read.TemporalRollUp expected "declared case round-trips without unknown members"
+                | other -> failtestf "expected %A back, got %A" expected other
+        }
+
+        test
+            "temporalRollUp: unknown kind, null, non-object, missing kind and non-canonical member order refuse for the specified classes" {
+            let basePrefix =
+                """{"kind":"metricDefinition","wireVersion":1,"id":"orders","name":"Orders","unit":"1","dimensionality":"count","direction":"higherIsBetter","displayFormat":{"style":"number","fractionDigits":0,"grouping":true},"staleness":{"kind":"untilSuperseded"},"producingOperation":null,"canonicalMethod":null,"rollUp":{"kind":"additive","tolerance":"0"}"""
+
+            let ctxField = "\"context\":\"Completed orders placed in the period.\""
+
+            for unknownKind in [ "last"; "mean"; "closing" ] do
+                let doc =
+                    sprintf "%s,%s,\"temporalRollUp\":{\"kind\":\"%s\"}}" basePrefix ctxField unknownKind
+
+                refusedFor RefusalClass.KindUnknown (FactWire.readText doc)
+
+            for badShape in [ "null"; "\"additive\""; "1"; "[]"; "{}"; "{\"kind\":1}" ] do
+                let doc = sprintf "%s,%s,\"temporalRollUp\":%s}" basePrefix ctxField badShape
+                refusedFor RefusalClass.ShapeInvalid (FactWire.readText doc)
+
+            let outOfOrder =
+                sprintf "%s,\"temporalRollUp\":{\"kind\":\"additive\"},%s}" basePrefix ctxField
+
+            refusedFor RefusalClass.NotCanonical (FactWire.readText outOfOrder)
+
+            let outOfOrderWithExt =
+                sprintf "%s,\"temporalRollUp\":{\"kind\":\"additive\"},%s,\"_ext\":1}" basePrefix ctxField
+
+            refusedFor RefusalClass.NotCanonical (FactWire.readText outOfOrderWithExt)
+        }
+
+        test
+            "Definition.sumsOverTime answers yes solely when TemporalRollUp is Additive, across all nine combinations with RollUp" {
+            let subjectAxes = [ None; Some(Additive(d "0.50")); Some NonAdditive ]
+
+            let temporalAxes = [
+                None, false
+                Some TemporalRollUp.NonAdditive, false
+                Some TemporalRollUp.Additive, true
+            ]
+
+            for subjectRollUp in subjectAxes do
+                for temporalRollUp, expected in temporalAxes do
+                    let def = {
+                        revenue with
+                            RollUp = subjectRollUp
+                            TemporalRollUp = temporalRollUp
+                    }
+
+                    Expect.equal
+                        (Definition.checkMetric def)
+                        (Ok())
+                        "every RollUp x TemporalRollUp combination is valid"
+
+                    Expect.equal
+                        (Definition.sumsOverTime def)
+                        expected
+                        (sprintf "RollUp=%A, TemporalRollUp=%A" subjectRollUp temporalRollUp)
         }
     ]
 

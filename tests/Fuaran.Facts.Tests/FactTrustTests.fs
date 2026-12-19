@@ -623,6 +623,7 @@ let parityCases: (string * (unit -> string option)) list = [
             CanonicalMethod = None
             RollUp = None
             Context = None
+            TemporalRollUp = None
             RecomputePolicy = None
         }
 

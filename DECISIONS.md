@@ -634,3 +634,58 @@ reference package's dependency floor and blurs D8's boundary between wire data a
 `Findings` unadjusted to raw `TrustTaint.analyze`: `TrustNode` carries a single `UpstreamIds` list, so unadjusted graph
 analysis would misreport explicit `FactInput` derivations as `LineageInferred` and omit orphan non-`FactInput`
 derivations that matched no stored `Series` producer.
+
+## D22 — 0.6.0: `MetricDefinition` carries how a metric aggregates over time (`TemporalRollUp`), and `Definition.sumsOverTime` answers solely from it (Phase 63, 2026-12-19)
+
+The Fact wire specification version 1, revision 1.6 (Phase 62, `DECISIONS.md` D7 in `Fuaran-Fact-Specification`) adds
+optional omitted-when-undeclared tail member 14, `temporalRollUp` (`{"kind":"additive"}` | `{"kind":"nonAdditive"}`), to
+`metricDefinition` (`FACT_WIRE.md` §3.1 rule 5, §7.1, §8) so a metric states how its values over finer periods relate to
+a coarser period independently of subject `rollUp` (member 12). Before this phase, `MetricDefinition.RollUp` (`Additive
+of tolerance | NonAdditive`, speaking solely about a parent subject versus its children over the same period) was the
+only aggregation statement on `MetricDefinition`, leaving a host that derives a coarser period from finer periods nothing
+else to consult and risking summing a stock metric (such as inventory level or headcount) over time. **Premises checked
+at take:** `Types.fs` held `RollUp` (L171–176) and `MetricDefinition.RollUp: RollUp option` (L220) with no temporal
+field (held); the complete set of `RollUp` readers and `MetricDefinition` builders in the repository was `Types.fs`,
+`Definitions.fs` (`Definition.checkMetric` L161–164), `FactWire.fs` (`readMetricDefinition` L740–767 and
+`metricDefinitionTree` L1002–1006, moved from the shard's pre-Phase-60/71/93 line estimates), `Tests.fs` (`revenue`
+L456–473), and `FactTrustTests.fs` (`revenueMetric` L610–627, added by Phase 90) (sharpened); the specification clone at
+`56fd1bd` holds revision 1.6 with 217 vectors and 23 relations (held and sharpened); and `v0.5.0` was already tagged at
+`3da3e57` for D20's Core `0.48.0` raise before Phase 90 (`555e6f7`, D21) landed, so this breaking record-field addition
+advances `<Version>` to `0.6.0` (`STABILITY.md` marks `0.5.0` released and opens the `0.6.0` draft slot carrying D21 and
+D22) (sharpened).
+
+**(1) `[<RequireQualifiedAccess>] type TemporalRollUp` and `MetricDefinition.TemporalRollUp: TemporalRollUp option`
+(`Types.fs`).** `TemporalRollUp` has two cases matching revision 1.6's tagged vocabulary — `TemporalRollUp.Additive` (no
+tolerance parameter, as §7.1 defines no parent-vs-children reconciliation tolerance over time) and
+`TemporalRollUp.NonAdditive` — and `MetricDefinition` gains `TemporalRollUp: TemporalRollUp option` immediately after
+`Context` (matching §7.1 member 14's position, ahead of off-wire `RecomputePolicy`), with `None` meaning undeclared.
+Marking `TemporalRollUp` `[<RequireQualifiedAccess>]` keeps `RollUp`'s unqualified `Additive` and `NonAdditive` union
+cases unshadowed in `namespace Fuaran.Facts` and makes the axis (`RollUp` across subjects versus `TemporalRollUp` over
+time) explicit at every call site. Adding a field to `MetricDefinition` is breaking at compile time (`FS0764` on full
+record literals), advancing `<Version>` from tagged `0.5.0` to `0.6.0`.
+
+**(2) Omitted-when-undeclared wire encoding and canonical ordering (`FactWire.fs`).** `metricDefinitionTree` emits
+`"temporalRollUp", JObject [ "kind", JString ... ]` after `"context"` when `d.TemporalRollUp` is `Some ...`, and omits
+the member completely when `None` (never emitting `null`), so every pre-1.6 `metricDefinition`, `metricRegistry`, and
+`renderedValue` encodes and digests (`FactWire.metricDigest`, `FactWire.definitionDigest`) byte for byte identically,
+while declared `TemporalRollUp` enters the canonical bytes and moves the definition digest (§7.5). On read,
+`membersWithOptional` extends `members` with omitted-when-undeclared tail members (`["temporalRollUp"]`), verifying
+declaration order across all present declared members independently of unknown extension members (§3.1 rules 3 and 5,
+§3.2) without counting `temporalRollUp` in `UnknownMembers`. `readMetricDefinition` inspects
+`tryMember m "temporalRollUp"`: absence yields `None`; `JNull`, a non-object, or an object without a string `kind`
+refuses with `RefusalClass.ShapeInvalid`; an unrecognised `kind` refuses with `RefusalClass.KindUnknown`; and
+`temporalRollUp` appearing before `context` (with or without unknown extension members) refuses with
+`RefusalClass.NotCanonical`. `RefusalClass` stays closed at 22 codes.
+
+**(3) One predicate: `Definition.sumsOverTime : MetricDefinition -> bool` (`Definitions.fs`).** Answers `true` solely
+when `d.TemporalRollUp` is `Some TemporalRollUp.Additive`, and `false` for both `Some TemporalRollUp.NonAdditive` and
+`None` (exhaustively matched without a wildcard arm under `FS0025`). `d.RollUp` is never consulted: an undeclared metric
+is not leave to sum over time, and all nine combinations of `RollUp` and `TemporalRollUp` pass `Definition.checkMetric`
+and certify across all 217 corpus vectors and 23 relations on .NET 10 and Fable / Node.
+
+*Alternatives.* (a) Fall back to `d.RollUp` when `d.TemporalRollUp` is `None`: violates `FACT_WIRE.md` §7.1 ("Undeclared
+is not leave to sum... MUST NOT consult `rollUp` to answer whether a metric sums over time") and silently sums any stock
+metric whose author declared subject `RollUp = Some(Additive ...)` without yet declaring `TemporalRollUp`. (b) Leave
+`TemporalRollUp` unqualified in `namespace Fuaran.Facts`: shadows `RollUp.NonAdditive` whenever `open Fuaran.Facts` is in
+scope and blurs the two axes at call sites. (c) Write `"temporalRollUp": null` when `None`: violates §3.1 rule 5 and §7.1
+and changes the canonical bytes and `sha256:` definition digest of every existing metric definition and registry.

@@ -2,8 +2,8 @@
 
 The .NET reference implementation of the [Fact wire specification](https://github.com/Fuaran-Data/fuaran-fact-specification):
 the Fact kernel's types, its canonical codec, the identity frame, supersession, as-of visibility, forecastness
-and freshness, and metric and subject definitions as data, with a value rendered by the specification's rendering
-standard. A store that already holds facts in the kernel's legacy saved shape reads them with `LegacyFact.read`,
+and freshness, and metric and subject definitions as data (including independent subject and temporal roll-up
+declarations), with a value rendered by the specification's rendering standard. A store that already holds facts in the kernel's legacy saved shape reads them with `LegacyFact.read`,
 with their ids and lineage keys unchanged.
 `FSharp.Core` and two `Fuaran.Core` packages only, and Fable-clean: the same ids, bytes and renderings on .NET and
 in JavaScript.

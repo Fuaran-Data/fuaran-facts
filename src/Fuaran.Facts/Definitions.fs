@@ -164,6 +164,17 @@ module Definition =
                 | _ -> Ok()
         ]
 
+    /// Whether `d`'s values over disjoint finer periods that partition a coarser period may be
+    /// summed into the coarser period's value (§7.1, revision 1.6): `true` solely when
+    /// `d.TemporalRollUp` is `Some TemporalRollUp.Additive`. An undeclared metric (`None`) and a
+    /// metric declared `TemporalRollUp.NonAdditive` both answer `false`; `d.RollUp` (which is about
+    /// subjects) is never consulted.
+    let sumsOverTime (d: MetricDefinition) : bool =
+        match d.TemporalRollUp with
+        | Some TemporalRollUp.Additive -> true
+        | Some TemporalRollUp.NonAdditive
+        | None -> false
+
     /// Checks a subject definition, or refuses it with the class a reader would.
     let checkSubject (d: SubjectDefinition) : Result<unit, Refusal> =
         all [
