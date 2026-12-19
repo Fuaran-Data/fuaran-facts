@@ -9,5 +9,10 @@ artifacts/
 # the suite's directory compile to JavaScript beside the project, one level above output/.
 tests/Fuaran.Facts.Tests/Fable/output/
 tests/Fuaran.Facts.Tests/Fable/*.js
+proofs/fable/output/
 fable_modules/
 node_modules/
+# The proof kit: the prover install, the materialised asset and the checked-module cache are not source.
+proofs/.fstar/
+proofs/.kit/
+proofs/obj/

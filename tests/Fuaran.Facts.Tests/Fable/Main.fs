@@ -231,8 +231,14 @@ let private run (corpus: string) : int =
         for name, why in factTrust do
             eprintfn "  FAIL fact-trust %s: %s" name why
 
+        let claims =
+            ClaimTests.fableFailures (fun file -> readFileSync (corpus + "/" + file)) manifest
+
+        for name, why in claims do
+            eprintfn "  FAIL claims %s: %s" name why
+
         printfn
-            "fable leg: certified %d of %d vectors and %d relations; %d same-input ids; %d legacy-shape facts, %d with a stored token, %d ambiguous pairs; %d fact-trust parity suites; compiled beside Fuaran.Core.Column; json depth bound, duplicate-key/order and modelled-fact cross-type checks passed"
+            "fable leg: certified %d of %d vectors and %d relations; %d same-input ids; %d legacy-shape facts, %d with a stored token, %d ambiguous pairs; %d fact-trust parity suites; %d claim-oracle families; compiled beside Fuaran.Core.Column; json depth bound, duplicate-key/order and modelled-fact/claim cross-type checks passed"
             outcome.Executed
             outcome.Listed
             outcome.RelationsChecked
@@ -241,6 +247,7 @@ let private run (corpus: string) : int =
             LegacyShape.storedTokenSamples.Length
             LegacyShape.ambiguities.Length
             FactTrustTests.parityCases.Length
+            ClaimTests.oracleCaseNames.Length
 
         let failed =
             outcome.Failures.Length
@@ -251,6 +258,7 @@ let private run (corpus: string) : int =
             + dupOrder.Length
             + modelled.Length
             + factTrust.Length
+            + claims.Length
 
         if failed > 0 || outcome.Listed = 0 || outcome.Executed <> outcome.Listed then
             eprintfn "fable leg: %d failure(s)" failed

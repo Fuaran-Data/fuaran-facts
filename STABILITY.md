@@ -17,12 +17,44 @@ The wire format is versioned separately, by the Fact wire specification's `wireV
 is the specification's to make first; this package follows it, and a package version that reads or writes a new
 wire version is a breaking change here.
 
-## 0.6.0 — draft slot, untagged
+## 0.7.0 — draft slot, untagged
+
+Draft slot opened ahead of `v0.6.0` for the new `Fuaran.Facts.Claims` companion package and its mechanised F\* soundness
+proof `proofs/ClaimSoundness.fst` (Phase 116; `DECISIONS.md` D23). Certified against the Fact wire specification version 1,
+revision 1.7 (corpus of 249 vectors across 11 families and 23 relations, on .NET 10 and under Fable / Node), with all 217
+pre-1.7 vectors encoding and digesting byte for byte identically and zero changes to `Fuaran.Facts` or `Fuaran.Facts.Trust`.
+
+**Additive — companion package (`Fuaran.Facts.Claims`; `DECISIONS.md` D23):**
+
+- **`Fuaran.Facts.Claims` (`src/Fuaran.Facts.Claims/`):** new Fable-clean companion package (`lib/net10.0` assembly and
+  `fable/` sources, forward-slash `PackagePath` entries) implementing `FACT_WIRE.md` version 1, revision 1.7 (§12) over
+  `Fuaran.Facts`, `Fuaran.Core.Text`, `Fuaran.Core.Unit`, `Fuaran.Core.Wire` (`0.48.0`), and `Fuaran.Trust` (`0.2.0`), with
+  zero `Fuaran.MethodCards` dependency:
+  - `EpistemicRung` (`Observation < Comparison < Association < QuasiExperimental < Causal`, fail-safe `Observation` default
+    for unannotated methods) and `ClaimVerbClass` (`Observed`, `Compared`, `Associated`, `AttributedQuasiExperimental`,
+    `Caused`, `Drove`, `Lifted`);
+  - 6-tuple `ClaimBinding` (`Subject`, `Metric`, `TemporalWindow` with `WindowCompleteness`, `Unit: UnitOfMeasure`,
+    `ClaimRollUpLaw`, `EpistemicRung`), `ClaimNode`, `ClaimForm` (`Point`, `Comparison`, `Aggregation`, `Composite`),
+    `ClaimTree`, and `ClaimSource` (`tryOfFact`, `tryOfModelledFact`);
+  - Exact-rational `ClaimVerifier.verify` statically refusing `ClaimRefusal` `E1` (entity/metric/window swap), `E2`
+    (accounting `(1,234)` sign inversion and chronological direction reversal), `E3` (currency erasure, `Fuaran.Core.Unit`
+    incompatibility, and relative `%` vs absolute `pp`/`bps` mismatch), `E6` (unweighted summation or averaging across
+    `NonAdditive` or undeclared roll-up laws), `E7` (unqualified partial WTD/MTD/QTD/YTD window comparisons and completeness
+    erasure), and `EpistemicOverclaim` (`claimVerbRung > minSourceMethodRung`);
+  - Content-addressed `ClaimCertificate` (`claim-certificate-sha256-v1` framing, `computeId`, `certify`,
+    `toDisclosedItem` projecting verified certificates onto `Fuaran.Trust.DisclosedItem` with withheld-summary suppression)
+    and canonical `ClaimWire` codec (`read`, `readText`, `readClaimTree`, `readClaimCertificate`, `encode`,
+    `writeClaimTree`, `writeClaimCertificate`, `verifyOffline`).
+- **Mechanised F\* soundness proof (`proofs/ClaimSoundness.fst`, `proofs/modules.json`, `proofs.json`):** verified on Core's
+  pinned Custard proof kit (`proofs-kit-0.48.0.tar`, `--quake 3 --report_assumes error`, zero `admit`/`assume`) with
+  extracted Custard differential oracle parity (`proofs/oracle/ClaimSoundness.fs`) across `.NET 10` and `Fable / Node`.
+
+## 0.6.0 — released 2026-12-19 as `v0.6.0`
 
 Draft slot opened ahead of `v0.5.0` for temporal aggregation declarations on `MetricDefinition` (Phase 63; `DECISIONS.md`
 D22) and the `Fuaran.Facts.Trust` companion package (`DECISIONS.md` D21). Certified against the Fact wire specification
 version 1, revision 1.6 (corpus of 217 vectors and 23 relations, on .NET and under Fable), with all 204 pre-1.6 vectors
-encoding and digesting byte for byte identically.
+encoding and digesting byte for byte identically. Tagged `v0.6.0` and published on nuget.org.
 
 **Breaking — what a consumer of 0.5.0 must change (migration note):**
 

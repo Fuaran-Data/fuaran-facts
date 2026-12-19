@@ -1,16 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <Project Sdk="Microsoft.NET.Sdk">
-  <!-- The JavaScript leg: the SAME certification, identity and legacy-shape code the .NET suite runs,
-       compiled by Fable and run under node against the same corpus. Built by `dotnet fable`, never
-       by MSBuild, and in no solution.
-
-       It is also consumer-shaped: it references the published Fuaran.Core.Column, so this package's
-       source and Column's source are compiled in ONE Fable project, as a consumer that takes both
-       compiles them. A name in this package can resolve to one of Core's there and nowhere else
-       (DECISIONS.md D14), so a leg compiling the package alone cannot see that fault. Column is
-       taken at the repository's own Fuaran.Core pin, the one Core version a consumer's graph holds
-       beside this package (DECISIONS.md D16); another version can still be asked for by setting
-       the property. -->
+  <!-- The JavaScript leg: the SAME certification, identity, legacy-shape, trust and Custard-extracted
+       ClaimSoundness differential code the .NET suite runs, compiled by Fable and run under node against
+       the same corpus. Built by `dotnet fable`, never by MSBuild, and in no solution. -->
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
     <IsPackable>false</IsPackable>
@@ -18,16 +10,20 @@
     <FuaranCoreColumnConsumerVersion Condition="'$(FuaranCoreColumnConsumerVersion)' == ''">$(FuaranCoreVersion)</FuaranCoreColumnConsumerVersion>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="..\..\..\proofs\fable\FStarCustard.fs" Link="FStarCustard.fs" />
+    <Compile Include="..\..\..\proofs\oracle\ClaimSoundness.fs" Link="ClaimSoundness.fs" />
     <Compile Include="..\Certify.fs" Link="Certify.fs" />
     <Compile Include="..\SameInputs.fs" Link="SameInputs.fs" />
     <Compile Include="..\LegacyShape.fs" Link="LegacyShape.fs" />
     <Compile Include="..\ModelledFactTests.fs" Link="ModelledFactTests.fs" />
     <Compile Include="..\FactTrustTests.fs" Link="FactTrustTests.fs" />
+    <Compile Include="..\ClaimTests.fs" Link="ClaimTests.fs" />
     <Compile Include="Main.fs" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\..\src\Fuaran.Facts\Fuaran.Facts.fsproj" />
     <ProjectReference Include="..\..\..\src\Fuaran.Facts.Trust\Fuaran.Facts.Trust.fsproj" />
+    <ProjectReference Include="..\..\..\src\Fuaran.Facts.Claims\Fuaran.Facts.Claims.fsproj" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="FSharp.Core" />

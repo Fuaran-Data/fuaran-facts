@@ -5,6 +5,7 @@
 module Fuaran.Facts.Tests.Certify
 
 open Fuaran.Facts
+open Fuaran.Facts.Claims
 
 /// One vector of `wire-fixtures/manifest.json`.
 type Vector = {
@@ -49,12 +50,71 @@ let private sha256OfBytes (bytes: byte[]) = Fuaran.Core.Hash.sha256HexOfBytes by
 let private bytesEqual (a: byte[]) (b: byte[]) =
     a.Length = b.Length && Array.forall2 (=) a b
 
+let private certifyClaimsVector
+    (readFile: string -> byte[])
+    (byId: Map<string, Vector>)
+    (bytes: byte[])
+    (v: Vector)
+    : Result<unit, string> =
+    let roundTrip () =
+        match ClaimWire.read bytes with
+        | Error e -> Error("refused: " + ClaimWireError.describe e)
+        | Ok read ->
+            if not read.UnknownMembers.IsEmpty then
+                Error "carries undeclared members on a strict vector"
+            else
+                let again = ClaimWire.utf8 (ClaimWire.encode read.Document)
+
+                if bytesEqual again bytes then
+                    Ok read
+                else
+                    Error "re-encoding does not reproduce the claim document's bytes"
+
+    match v.Kind with
+    | "round-trip" -> roundTrip () |> Result.map ignore
+    | "hash" ->
+        match roundTrip () with
+        | Error e -> Error e
+        | Ok {
+                 Document = ClaimCertificateDocument cert
+             } ->
+            let computed = ClaimCertificate.computeId cert
+
+            match v.Digest with
+            | Some expected when computed = expected -> Ok()
+            | Some expected -> Error(sprintf "digest %s, the manifest lists %s" computed expected)
+            | None -> Error "the manifest lists no digest"
+        | Ok _ -> Error "a claims hash vector must be a claimCertificate"
+    | "reject" ->
+        match ClaimWire.read bytes, v.RejectClass with
+        | Ok _, _ -> Error "read without refusal"
+        | Error e, Some expected when ClaimWireError.code e = expected -> Ok()
+        | Error e, expected ->
+            Error(sprintf "refused for %s, the manifest names %A" (ClaimWireError.describe e) expected)
+    | "accept" ->
+        match ClaimWire.read bytes, v.SameAs |> Option.bind (fun s -> Map.tryFind s byId) with
+        | Error e, _ -> Error("refused: " + ClaimWireError.describe e)
+        | Ok _, None -> Error "the vector names no readable sameAs"
+        | Ok read, Some other ->
+            match ClaimWire.read (readFile other.File) with
+            | Error e -> Error("its sameAs is refused: " + ClaimWireError.describe e)
+            | Ok theirs ->
+                if List.isEmpty read.UnknownMembers then
+                    Error "an accept vector carried no member this version does not know"
+                elif ClaimWire.encode read.Document = ClaimWire.encode theirs.Document then
+                    Ok()
+                else
+                    Error(sprintf "does not read as %s" other.Id)
+    | k -> Error(sprintf "unknown vector kind '%s'" k)
+
 /// Certifies one vector: `Ok ()`, or why it failed.
 let certifyVector (readFile: string -> byte[]) (byId: Map<string, Vector>) (v: Vector) : Result<unit, string> =
     let bytes = readFile v.File
 
     if sha256OfBytes bytes <> v.Sha256 then
         Error(sprintf "the file's sha256 is %s, the manifest lists %s" (sha256OfBytes bytes) v.Sha256)
+    elif v.Family = "claims" then
+        certifyClaimsVector readFile byId bytes v
     else
         let roundTrip () =
             match FactWire.read bytes with

@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <IsPackable>true</IsPackable>
+    <PackageId>Fuaran.Facts.Claims</PackageId>
+    <Description>Fuaran.Facts.Claims - Fable-clean reference implementation of FACT_WIRE.md Revision 1.7 (§12): the 5-rung EpistemicRung lattice, 6-tuple ClaimTree, exact-rational ClaimVerifier (E1, E2, E3, E6, E7, epistemicOverclaim) over Fuaran.Facts and Fuaran.Core.Unit, content-addressed ClaimCertificate (claim-certificate-sha256-v1), and Fuaran.Trust DisclosedItem projection.</Description>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <PackageTags>$(PackageTags);claims;epistemic;causal-typing;units;certificates;trust</PackageTags>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Fuaran.Facts.Tests" />
+    <InternalsVisibleTo Include="Fuaran.Facts.Fable" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="ClaimTypes.fs" />
+    <Compile Include="ClaimVerifier.fs" />
+    <Compile Include="ClaimWire.fs" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="../../README.md" Pack="true" PackagePath="/" />
+    <!-- Fable source distribution: a Fable-compiled consumer compiles this package from source. -->
+    <Content Include="$(MSBuildProjectFile)" PackagePath="fable/" />
+    <Content Include="*.fs" PackagePath="fable/" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Fuaran.Facts/Fuaran.Facts.fsproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="FSharp.Core" />
+    <PackageReference Include="Fuaran.Core.Text" />
+    <PackageReference Include="Fuaran.Core.Unit" />
+    <PackageReference Include="Fuaran.Core.Wire" />
+    <PackageReference Include="Fuaran.Trust" />
+  </ItemGroup>
+</Project>

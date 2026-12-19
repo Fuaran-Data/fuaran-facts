@@ -2,6 +2,11 @@
   <Folder Name="/src/">
     <Project Path="src/Fuaran.Facts/Fuaran.Facts.fsproj" />
     <Project Path="src/Fuaran.Facts.Trust/Fuaran.Facts.Trust.fsproj" />
+    <Project Path="src/Fuaran.Facts.Claims/Fuaran.Facts.Claims.fsproj" />
+  </Folder>
+  <Folder Name="/proofs/">
+    <Project Path="proofs/oracle/Custard.fsproj" />
+    <Project Path="proofs/fable/Fuaran.Facts.FableOracle.fsproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Fuaran.Facts.Tests/Fuaran.Facts.Tests.fsproj" />

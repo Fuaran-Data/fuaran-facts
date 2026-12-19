@@ -689,3 +689,57 @@ metric whose author declared subject `RollUp = Some(Additive ...)` without yet d
 `TemporalRollUp` unqualified in `namespace Fuaran.Facts`: shadows `RollUp.NonAdditive` whenever `open Fuaran.Facts` is in
 scope and blurs the two axes at call sites. (c) Write `"temporalRollUp": null` when `None`: violates §3.1 rule 5 and §7.1
 and changes the canonical bytes and `sha256:` definition digest of every existing metric definition and registry.
+
+## D23 — 0.7.0: `Fuaran.Facts.Claims` implements the Revision 1.7 `EpistemicRung` 6-tuple `ClaimTree` and `claim-certificate-sha256-v1` verifier with Custard-extracted `ClaimSoundness.fst` parity and zero `Fuaran.MethodCards` dependency (Phase 116, 2026-12-19)
+
+The Fact wire specification version 1, revision 1.7 (`Fuaran-Fact-Specification/DECISIONS.md` D8, `FACT_WIRE.md` §12)
+specifies the 5-rung `EpistemicRung` lattice (`"observation"` < `"comparison"` < `"association"` <
+`"quasiExperimental"` < `"causal"`), the typed 6-tuple `ClaimTree` binding quantitative, comparative, aggregate and
+composite statements to `(Subject, Metric, TemporalWindow, Unit, RollUpLaw, EpistemicRung)`, the closed 6-code
+`ClaimRefusal` semantic verifier vocabulary (`E1`, `E2`, `E3`, `E6`, `E7`, `epistemicOverclaim`), and the
+content-addressed `ClaimCertificate` (`claim-certificate-sha256-v1`). **Premises checked at take:** `v0.6.0` is already
+tagged and published on `nuget.org` carrying `Fuaran.Facts` and `Fuaran.Facts.Trust` over `Fuaran.Core` `0.48.0` and
+`Fuaran.Trust` `0.2.0`, so adding `Fuaran.Facts.Claims` cuts `<Version>0.7.0</Version>`; `Fuaran-Method-Cards` already
+depends on `Fuaran.Facts`, so `Fuaran.Facts.Claims` takes zero `Fuaran.MethodCards` dependency to preserve a strictly
+acyclic repository DAG; and `Fuaran.Facts.Claims.fsproj` uses forward-slash `PackagePath` entries (`/` and `fable/`) for
+Linux `.nupkg` extraction parity (`fcbfa8f`).
+
+**(1) Acyclic third package `Fuaran.Facts.Claims` (`src/Fuaran.Facts.Claims/`), leaving `Fuaran.Facts` and
+`Fuaran.Facts.Trust` unchanged.** `Fuaran.Facts.Claims` ships `lib/net10.0` and `fable/` sources over `Fuaran.Facts`,
+`Fuaran.Core.Text`, `Fuaran.Core.Unit`, `Fuaran.Core.Wire` (`0.48.0`), and `Fuaran.Trust` (`0.2.0`). `Fuaran.Facts`'s closed
+`FactDocument` (10 kinds) and `RefusalClass` (22 codes) remain untouched: `ClaimWire` defines `ClaimDocument`
+(`ClaimTreeDocument`, `ClaimCertificateDocument`) and `ClaimWireError` (`Wire of Refusal | Claim of
+ClaimVerificationError`), reading losslessly via `Fuaran.Core.JDoc.read (JsonLimits.depthOnly 64)` and enforcing
+`FACT_WIRE.md` §3.1 canonical UTF-8 and member-order rules. `ClaimCertificate.toDisclosedItem` projects verified
+certificates onto `Fuaran.Trust.DisclosedItem` with every cited `ClaimSource.FactId` carried as `CitationRef.Fact` and
+withheld summaries suppressed to `""`.
+
+**(2) Exact-rational `ClaimVerifier` and `claim-certificate-sha256-v1` framing (`ClaimVerifier.fs`, `ClaimWire.fs`).**
+`ClaimVerifier.verify` converts `DecimalText` quantities and `Fuaran.Core.Unit.conversionFactor` ratios into reduced
+arbitrary-precision rationals (`bigint` numerator and positive `bigint` denominator) so `.NET 10` and Fable/JavaScript
+agree without IEEE-754 rounding. In deterministic §12.4 stage order, it refuses entity/metric/period swaps and uncited
+sources (`E1`), partial-window completeness erasure and comparisons over `PartialWtd`/`PartialMtd`/`PartialQtd`/`PartialYtd`
+without `ClaimQualifier.PartialWindow` (`E7`), `RollUp` upgrades and unweighted summation/averaging across `NonAdditive` or
+undeclared metrics (`E6`), `Fuaran.Core.Unit` incompatibility, currency erasure, and relative `%` vs `percentagePoints` /
+`basisPoints` magnitude mismatches (`E3`), accounting `(1,234)` parentheses sign inversions and chronological direction
+reversals (`E2`), and causal or elevated verbs whose required rung exceeds $\min_i \text{effectiveSourceRung}_i$ with
+unannotated `None` defaulting fail-safe to `EpistemicRung.Observation` (`EpistemicOverclaim`). `ClaimCertificate.computeId`
+frames `["claim-certificate-sha256-v1"; canonicalClaimJson; canonicalSourcesJson; minSourceMethodRung; maxClaimRung]` under
+§4.1's `<utf16-len>:<field>` rule and prefixes `"sha256:"`, domain-separated from `4:fact` and `13:modelled-fact`.
+
+**(3) Mechanised F\* soundness proof and Custard differential oracle (`proofs/ClaimSoundness.fst`, `proofs.json`).**
+`proofs/ClaimSoundness.fst` models the 5-rung epistemic lattice, 6-tuple bindings, and exact-rational verifier on Core's
+pinned Custard proof kit (`proofs-kit-0.48.0.tar`), proving `unannotated_source_defaults_fail_safe`,
+`epistemic_rung_total_order_laws`, `accepted_node_epistemic_monotonicity`, `causal_over_association_always_refused`,
+`accepted_node_dimensional_homogeneity`, `accepted_node_chronological_and_sign_sound`, `accepted_node_rollup_admissibility`,
+`accepted_node_completeness_qualifier_sound`, and `accepted_certificate_all_laws_sound` with zero `admit` and zero
+`assume` under `--quake 3 --report_assumes error`. Extracted `proofs/oracle/ClaimSoundness.fs` runs in differential parity
+(`Proofs.Oracle`) against `Fuaran.Facts.Claims` across all `wire-fixtures/claims/` certificate vectors, seeded generated
+scenarios, and go-red rung-perturbation probes on both `.NET 10` and `Fable / Node`, while `Proofs.Ladder` holds
+`proofs.json` to the repository tree.
+
+*Alternatives.* (a) Reference `Fuaran.MethodCards` from `Fuaran.Facts.Claims`: creates a circular repository dependency
+because `Fuaran-Method-Cards` already depends on `Fuaran.Facts`. (b) Widen `Fuaran.Facts.FactDocument` and `RefusalClass`
+directly: breaks exhaustive matches in every existing `0.6.0` consumer of `Fuaran.Facts`. (c) Evaluate deltas in
+floating-point: introduces cross-host rounding drift on `1/3` and basis-point conversions and breaks exact equivalence with
+`ClaimSoundness.fst`.

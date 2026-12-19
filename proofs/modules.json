@@ -1,0 +1,36 @@
+{
+  "kind": "proofModules",
+  "subject": "Fuaran.Facts.Claims",
+  "$comment": "The proof leg's roster, and the only one: proofs/check.ps1 reads the modules it checks from this array, in its order, so a model follows every module it opens; on the custard leg the order is also part of the committed oracle's bytes.",
+  "seeding": {
+    "rule": "budgetSeconds = max(2 x the slowest observed cold-cache run, minimumBudgetSeconds), rounded up to the next 10s.",
+    "toleranceFactor": 2,
+    "minimumBudgetSeconds": 20,
+    "$comment": "Seeded from the slowest cold run observed on the development machine with --quake 3; ClaimSoundness checks well under the floor, so its budget is the floor."
+  },
+  "cachedRead": {
+    "rule": "thresholdSeconds = about twice the slowest cached read measured on the pinned prover; appliesFromFastestSeconds = three times the threshold.",
+    "thresholdSeconds": 1.0,
+    "appliesFromFastestSeconds": 3,
+    "$comment": "The kit template's numbers, kept while every module checks under the appliesFrom floor."
+  },
+  "contentionSeeding": {
+    "rule": "threshold = a number above the median ratio of a measured quiet pass on the slowest machine that runs this leg, and at or below the median ratio of the contention worth naming.",
+    "threshold": 0.8,
+    "minimumSamples": 3,
+    "minimumSeconds": 5,
+    "quietFactor": "not yet measured: individual modules check below the 5s minimumSeconds floor",
+    "$comment": "The kit template's numbers, kept while every module checks under the 5s floor."
+  },
+  "modules": [
+    {
+      "module": "ClaimSoundness",
+      "kind": "extracted",
+      "opens": [],
+      "budgetSeconds": 20,
+      "measuredSeconds": 3,
+      "fastestSeconds": 2,
+      "note": "Pure 5-rung EpistemicRung lattice, 6-tuple ClaimTree, and exact-rational ClaimVerifier model (E1, E2, E3, E6, E7, REpistemicOverclaim). Proves unannotated_source_defaults_fail_safe, epistemic_rung_total_order_laws, accepted_node_epistemic_monotonicity, causal_over_association_always_refused, accepted_node_dimensional_homogeneity, accepted_node_chronological_and_sign_sound, accepted_node_rollup_admissibility, and accepted_node_completeness_qualifier_sound."
+    }
+  ]
+}

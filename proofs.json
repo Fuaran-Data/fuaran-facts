@@ -1,0 +1,134 @@
+{
+  "kind": "proofs",
+  "subject": "Fuaran.Facts.Claims",
+  "$comment": "The repository's claims ladder, as data: what is proved, what is tested, what is assumed, and what is policy. Each row states what it claims in `statement` and what it does not cover in `boundary`. Authored by hand; the Proofs.Ladder family in tests/Fuaran.Facts.Tests/ClaimLadder.fs holds every row to the tree across proofs/ClaimSoundness.fst, verifies zero admit/assume escape hatches, and runs nine go-red mutation cases beside each rule.",
+  "claims": [
+    {
+      "id": "epistemic-lattice-and-fail-safe-unannotated-default",
+      "level": "proved",
+      "statement": "The 5-rung `EpistemicRung` lattice (`RObservation` < `RComparison` < `RAssociation` < `RQuasiExperimental` < `RCausal`) forms a total linear order with exact `min_rung` meet and `max_rung` join laws (`epistemic_rung_total_order_laws`), an unannotated source method (`ONone`) resolves fail-safe to `RObservation` (rank 0, strictly below `RComparison` and `RCausal`; `unannotated_source_defaults_fail_safe`), and `min_source_rung` bounds every cited source's effective method rung from below (`min_source_rung_lower_bound`).",
+      "boundary": "Covers the 5-rung epistemic lattice and `min_source_rung` aggregation in `proofs/ClaimSoundness.fst`. That a host's method cards accurately declare the identification design of each analytical method is a domain obligation (`method-card-rung-domain-honesty`).",
+      "evidence": {
+        "theorem": "unannotated_source_defaults_fail_safe",
+        "supporting": [
+          "epistemic_rung_total_order_laws",
+          "min_source_rung_acc_le_acc",
+          "min_source_rung_acc_bounds_member",
+          "min_source_rung_acc_lower_bound",
+          "min_source_rung_lower_bound"
+        ],
+        "model": "proofs/ClaimSoundness.fst",
+        "prover": "proofs/proofs-kit.json"
+      }
+    },
+    {
+      "id": "claim-epistemic-monotonicity-and-overclaim-refusal",
+      "level": "proved",
+      "statement": "On every accepted `ClaimNode` (`verify_node sources n == VOk ok`), the required verb rung (`verb_rung`) and declared binding rung satisfy `verb_rung <= cb_rung <= min_source_rung ok.no_cited` (`accepted_node_epistemic_monotonicity`), and any causal verb (`VCaused`, `VDrove`, `VLifted`) asserted over an `RAssociation` source without earlier structural faults is unconditionally refused as `VErr REpistemicOverclaim` (`causal_over_association_always_refused`).",
+      "boundary": "Covers `check_epistemic` and recursive `verify_node` / `verify_children` across point, comparison, aggregation, and composite claim trees in `proofs/ClaimSoundness.fst`.",
+      "evidence": {
+        "theorem": "accepted_node_epistemic_monotonicity",
+        "supporting": [
+          "check_epistemic_sound",
+          "causal_over_association_always_refused"
+        ],
+        "model": "proofs/ClaimSoundness.fst",
+        "prover": "proofs/proofs-kit.json"
+      }
+    },
+    {
+      "id": "claim-dimensional-sign-rollup-and-completeness-soundness",
+      "level": "proved",
+      "statement": "Every accepted `ClaimCertificate` (`certify_claim tree sources == COk cert`) and accepted `ClaimNode` guarantees non-empty unique cited sources (`accepted_certificate_all_laws_sound`), `Fuaran.Core.Unit` dimensional homogeneity, currency-erasure refusal, `%` vs `percentagePoints`/`basisPoints` scale parity, and exact cross-multiplied rational equality (`accepted_node_dimensional_homogeneity`), accounting parentheses `SAccountingParens` negativity (`stated.r_num < 0`), non-inverted sign, and forward chronological comparison ordering (`accepted_node_chronological_and_sign_sound`), `RollUp` non-upgrade and `NonAdditive` unweighted sum/mean refusal (`accepted_node_rollup_admissibility`), and window-completeness non-erasure plus mandatory `QPartialWindow` qualification on partial WTD/MTD/QTD/YTD comparisons (`accepted_node_completeness_qualifier_sound`).",
+      "boundary": "Models exact rational unit scales and cross-multiplied comparisons over `unit_spec` and `rat`; SHA-256 framing of `claim-certificate-sha256-v1` and `Fuaran.Core.Unit` parser parity are verified across `.NET 10` and `Fable / Node` against `wire-fixtures/claims/` (`claims-oracle-differential`).",
+      "evidence": {
+        "theorem": "accepted_certificate_all_laws_sound",
+        "supporting": [
+          "accepted_node_dimensional_homogeneity",
+          "accepted_node_chronological_and_sign_sound",
+          "accepted_node_rollup_admissibility",
+          "accepted_node_completeness_qualifier_sound"
+        ],
+        "model": "proofs/ClaimSoundness.fst",
+        "prover": "proofs/proofs-kit.json"
+      }
+    },
+    {
+      "id": "claims-oracle-differential",
+      "level": "tested",
+      "statement": "The Custard-extracted `ClaimSoundness` F# oracle (`proofs/oracle/ClaimSoundness.fs`) and `Fuaran.Facts.Claims` agree on every `claimCertificate` positive and negative (`E1`, `E2`, `E3`, `E6`, `E7`, `epistemicOverclaim`) vector in `wire-fixtures/claims/` and across seeded generated 6-tuple claim scenarios on both `.NET 10` and `Fable / Node`, and perturbing the rung comparator to allow `Causal` over `Association` fails both the corpus certification and the oracle differential.",
+      "boundary": "Bounded differential testing across the Revision 1.7 `wire-fixtures/claims/` corpus, deterministic seeded generators, and go-red perturbation probes.",
+      "evidence": {
+        "family": "Proofs.Oracle",
+        "cases": [
+          "the extracted ClaimSoundness Custard oracle and Fuaran.Facts.Claims agree on every wire-fixtures/claims certificate vector",
+          "the extracted ClaimSoundness Custard oracle and Fuaran.Facts.Claims agree across generated 6-tuple claim scenarios, seed 20261219",
+          "the extracted ClaimSoundness Custard oracle and Fuaran.Facts.Claims agree across generated 6-tuple claim scenarios, seed 4099",
+          "the extracted ClaimSoundness Custard oracle and Fuaran.Facts.Claims agree across generated 6-tuple claim scenarios, seed 73",
+          "perturbing EpistemicRung comparison to allow Causal over Association fails both corpus certification and Custard oracle parity"
+        ],
+        "host": "tests/Fuaran.Facts.Tests/ClaimTests.fs",
+        "model": "proofs/ClaimSoundness.fst",
+        "artifact": "proofs/oracle/ClaimSoundness.fs",
+        "seeds": [
+          "20261219",
+          "4099",
+          "73"
+        ]
+      }
+    },
+    {
+      "id": "ladder-holds-to-the-tree",
+      "level": "tested",
+      "statement": "This claims ladder (`proofs.json`) is checked against the repository tree: every `proved` row's theorem and supporting declarations exist as top-level declarations of `proofs/ClaimSoundness.fst` on `proofs/modules.json`, every `Lemma` in `ClaimSoundness.fst` is named by a `proved` row, zero `admit` or `assume` token appears in `ClaimSoundness.fst`, every `tested` row's cases exist in its family, every `assumed` row states its assumption, class, and closure, and every named file exists, with nine go-red mutation fixtures verifying refusal.",
+      "boundary": "Checks structural alignment between `proofs.json` and the repository tree; prose accuracy remains a human review responsibility.",
+      "evidence": {
+        "family": "Proofs.Ladder",
+        "cases": [
+          "Proofs.Ladder: proofs.json agrees with this tree",
+          "Proofs.Ladder go-red: a theorem that is not declared is refused",
+          "Proofs.Ladder go-red: a lemma no row names is refused",
+          "Proofs.Ladder go-red: a level outside the closed set is refused",
+          "Proofs.Ladder go-red: a case the family does not hold is refused",
+          "Proofs.Ladder go-red: a family this tree does not hold is refused",
+          "Proofs.Ladder go-red: a model off the roster is refused",
+          "Proofs.Ladder go-red: an assumption with no class is refused",
+          "Proofs.Ladder go-red: a document that does not exist is refused",
+          "Proofs.Ladder go-red: an empty boundary is refused"
+        ],
+        "host": "tests/Fuaran.Facts.Tests/ClaimLadder.fs"
+      }
+    },
+    {
+      "id": "method-card-rung-domain-honesty",
+      "level": "assumed",
+      "statement": "Analytical methods whose `ClaimSource.SourceMethodRung` is set above `Observation` (such as `QuasiExperimental` or `Causal`) genuinely implement an identification design that licenses that inferential rung on the cited input data.",
+      "boundary": "`ClaimSoundness.fst` enforces epistemic rung monotonicity and fail-safe `Observation` defaulting for unannotated methods (`None`), not econometric validity of an external estimator.",
+      "class": "domain-obligation",
+      "closes": "permanent",
+      "evidence": {
+        "assumption": "each registered method card declares an EpistemicRung no higher than its identification design licenses"
+      }
+    },
+    {
+      "id": "extractor-and-compiler-trusted",
+      "level": "assumed",
+      "statement": "The extracted F# oracle (`proofs/oracle/ClaimSoundness.fs`) is held byte for byte to a fresh F* Custard extraction; every proved row relies on F*, Z3, Custard's F# extraction backend, the F# compiler, and Fable/Node preserving program semantics, and `claim-certificate-sha256-v1` integrity relies on SHA-256 collision resistance.",
+      "boundary": "No machine check proves compiler, extractor, or cryptographic hash primitive correctness.",
+      "class": "premise",
+      "closes": "permanent",
+      "evidence": {
+        "assumption": "the F* prover, Z3, Custard F# extraction, the F# compiler, Fable, and SHA-256 preserve semantics and collision resistance"
+      }
+    },
+    {
+      "id": "acyclic-claims-wire-contract",
+      "level": "policy",
+      "statement": "`Fuaran.Facts.Claims` implements the Revision 1.7 `EpistemicRung`, 6-tuple `ClaimTree`, `ClaimRefusal`, and `claim-certificate-sha256-v1` wire specification over `Fuaran.Facts`, `Fuaran.Core`, and `Fuaran.Trust` alone, taking zero `Fuaran.MethodCards` package dependency so the repository graph stays strictly acyclic.",
+      "boundary": "Recorded in `DECISIONS.md` (D23) and `STABILITY.md` (`0.7.0`).",
+      "evidence": {
+        "document": "DECISIONS.md"
+      }
+    }
+  ]
+}
